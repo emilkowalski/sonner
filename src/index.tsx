@@ -172,21 +172,31 @@ const Toast = (props: ToastProps) => {
     // Keep height up to date with the content in case it updates
     if (!mounted) return;
     const toastNode = toastRef.current;
-    const originalHeight = toastNode.style.height;
-    toastNode.style.height = 'auto';
-    const newHeight = toastNode.getBoundingClientRect().height;
-    toastNode.style.height = originalHeight;
+    const updateHeight = () => {
+      const originalHeight = toastNode.style.height;
+      toastNode.style.height = 'auto';
+      const newHeight = toastNode.getBoundingClientRect().height;
+      toastNode.style.height = originalHeight;
 
-    setInitialHeight(newHeight);
+      setInitialHeight((height) => (height === newHeight ? height : newHeight));
 
-    setHeights((heights) => {
-      const alreadyExists = heights.find((height) => height.toastId === toast.id);
-      if (!alreadyExists) {
-        return [{ toastId: toast.id, height: newHeight, position: toast.position }, ...heights];
-      } else {
-        return heights.map((height) => (height.toastId === toast.id ? { ...height, height: newHeight } : height));
-      }
-    });
+      setHeights((heights) => {
+        const alreadyExists = heights.find((height) => height.toastId === toast.id);
+        if (!alreadyExists) {
+          return [{ toastId: toast.id, height: newHeight, position: toast.position }, ...heights];
+        } else if (alreadyExists.height === newHeight) {
+          return heights;
+        } else {
+          return heights.map((height) => (height.toastId === toast.id ? { ...height, height: newHeight } : height));
+        }
+      });
+    };
+
+    updateHeight();
+    const resizeObserver = new ResizeObserver(updateHeight);
+    resizeObserver.observe(toastNode);
+
+    return () => resizeObserver.disconnect();
   }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
 
   const deleteToast = React.useCallback(() => {
