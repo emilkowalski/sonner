@@ -61,6 +61,19 @@ function getDefaultSwipeDirections(position: string): Array<SwipeDirection> {
   return directions;
 }
 
+// Whether the point is on actual text glyphs, meaning a drag should select text rather than swipe.
+// Only plain text counts; richer content keeps the swipe behavior.
+function isPointOnText(element: HTMLElement, x: number, y: number) {
+  if (element.children.length > 0 || !element.textContent?.trim()) return false;
+
+  const range = document.createRange();
+  range.selectNodeContents(element);
+
+  return Array.from(range.getClientRects()).some(
+    (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
+  );
+}
+
 const Toast = (props: ToastProps) => {
   const {
     invert: ToasterInvert,
@@ -320,6 +333,9 @@ const Toast = (props: ToastProps) => {
         // Ensure we maintain correct pointer capture even when going outside of the toast (e.g. when swiping)
         (event.target as HTMLElement).setPointerCapture(event.pointerId);
         if ((event.target as HTMLElement).tagName === 'BUTTON') return;
+        // Touch never selects text on drag, so swiping keeps working there
+        if (event.pointerType !== 'touch' && isPointOnText(event.target as HTMLElement, event.clientX, event.clientY))
+          return;
         setSwiping(true);
         pointerStartRef.current = { x: event.clientX, y: event.clientY };
       }}
