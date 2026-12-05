@@ -61,6 +61,14 @@ function getDefaultSwipeDirections(position: string): Array<SwipeDirection> {
   return directions;
 }
 
+function getActiveElement(doc: Document): Element | null {
+  let activeElement = doc.activeElement;
+  while (activeElement?.shadowRoot?.activeElement) {
+    activeElement = activeElement.shadowRoot.activeElement;
+  }
+  return activeElement;
+}
+
 const Toast = (props: ToastProps) => {
   const {
     invert: ToasterInvert,
@@ -770,13 +778,18 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
   }, [hotkey]);
 
   React.useEffect(() => {
-    if (listRef.current) {
+    const list = listRef.current;
+    if (list) {
+      const root = list.getRootNode();
       return () => {
-        if (lastFocusedElementRef.current) {
+        const activeElement = getActiveElement(list.ownerDocument);
+        const focusWasRemoved =
+          activeElement === list.ownerDocument.body || ('host' in root && activeElement === root.host);
+        if (lastFocusedElementRef.current && (focusWasRemoved || list.contains(activeElement))) {
           lastFocusedElementRef.current.focus({ preventScroll: true });
-          lastFocusedElementRef.current = null;
-          isFocusWithinRef.current = false;
         }
+        lastFocusedElementRef.current = null;
+        isFocusWithinRef.current = false;
       };
     }
   }, [listRef.current]);
@@ -821,9 +834,10 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
             onBlur={(event) => {
               if (isFocusWithinRef.current && !event.currentTarget.contains(event.relatedTarget)) {
                 isFocusWithinRef.current = false;
-                if (lastFocusedElementRef.current) {
-                  lastFocusedElementRef.current.focus({ preventScroll: true });
-                  lastFocusedElementRef.current = null;
+                const previousElement = lastFocusedElementRef.current;
+                lastFocusedElementRef.current = null;
+                if (!event.relatedTarget) {
+                  previousElement?.focus({ preventScroll: true });
                 }
               }
             }}
