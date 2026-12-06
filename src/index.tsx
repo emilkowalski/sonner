@@ -781,6 +781,49 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
     }
   }, [listRef.current]);
 
+  React.useEffect(() => {
+    if (!interacting) return;
+
+    // The pointerup may land outside the toaster (dragging off a button, the
+    // toast unmounting mid-press, a context menu, or window blur), so listen on
+    // the document to make sure every way a press can end clears the state.
+    const endInteraction = (event: Event) => {
+      setInteracting(false);
+
+      const list = listRef.current;
+      if (!list) {
+        setExpanded(false);
+        return;
+      }
+
+      if (event instanceof MouseEvent) {
+        // Use the pointer position rather than event.target: a pressed button
+        // captures the pointer, so the retargeted pointerup still looks like it
+        // happened inside the toaster even when the pointer was dragged away.
+        const rect = list.getBoundingClientRect();
+        const isInside =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom;
+
+        if (isInside) return;
+      }
+
+      setExpanded(false);
+    };
+
+    document.addEventListener('pointerup', endInteraction, true);
+    document.addEventListener('pointercancel', endInteraction, true);
+    window.addEventListener('blur', endInteraction);
+
+    return () => {
+      document.removeEventListener('pointerup', endInteraction, true);
+      document.removeEventListener('pointercancel', endInteraction, true);
+      window.removeEventListener('blur', endInteraction);
+    };
+  }, [interacting]);
+
   return (
     // Remove item from normal navigation flow, only available via hotkey
     <section
@@ -848,6 +891,8 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
             }}
             onDragEnd={() => setExpanded(false)}
             onPointerDown={(event) => {
+              if (event.button !== 0) return;
+
               const isNotDismissible =
                 event.target instanceof HTMLElement && event.target.dataset.dismissible === 'false';
 
