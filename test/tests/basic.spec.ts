@@ -40,6 +40,20 @@ test.describe('Basic functionality', () => {
     await expect(toast.promise(rejectedPromise, {}).unwrap()).rejects.toThrow('Promise rejected');
   });
 
+  test('the id returned by toast.promise dismisses the toast', async ({ page }) => {
+    await page.getByTestId('promise-dismiss').click();
+    await expect(page.getByText('Loading...')).toHaveCount(1);
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  });
+
+  test('the id returned by toast.promise updates the toast', async ({ page }) => {
+    await page.getByTestId('promise-update').click();
+    await expect(page.getByText('Loading...')).toHaveCount(1);
+    await expect(page.getByText('Updated', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('Loading...')).toHaveCount(0);
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+  });
+
   test('promise toast with extended configuration', async ({ page }) => {
     await page.getByTestId('extended-promise').click();
 

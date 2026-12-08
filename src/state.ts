@@ -18,10 +18,15 @@ const MAX_HISTORY_SIZE = 100;
 
 type titleT = (() => React.ReactNode) | React.ReactNode;
 
+// `toast.promise` returns its id as a `Number`/`String` object so it can carry `unwrap`, and
+// such an object is never `===` (or the same `Set`/`Map` key as) the id the toast is stored under.
+const toPrimitiveId = <T>(id: T): T => (id instanceof Number || id instanceof String ? (id.valueOf() as T) : id);
+
 // A toast keeps the id it was given, otherwise it gets the next one from the counter.
 // `custom` needs the same id `create` would pick, as it hands it to the JSX callback.
 const getToastId = (data?: { id?: number | string }) => {
-  return typeof data?.id === 'number' || data?.id?.length > 0 ? data.id : toastsCounter++;
+  const id = toPrimitiveId(data?.id);
+  return typeof id === 'number' || id?.length > 0 ? id : toastsCounter++;
 };
 
 class Observer {
@@ -140,6 +145,7 @@ class Observer {
   };
 
   dismiss = (id?: number | string) => {
+    id = toPrimitiveId(id);
     if (id === undefined || id === null) {
       this.getActiveToasts().forEach((toast) => {
         this.dismissedToasts.add(toast.id);

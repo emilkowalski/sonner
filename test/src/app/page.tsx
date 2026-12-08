@@ -89,6 +89,26 @@ export default function Home({ searchParams }: any) {
         Render Promise Toast
       </button>
       <button
+        data-testid="promise-dismiss"
+        className="button"
+        onClick={() => {
+          const id = toast.promise(new Promise(() => {}), { loading: 'Loading...' });
+          setTimeout(() => toast.dismiss(id), 500);
+        }}
+      >
+        Render Promise Toast And Dismiss It
+      </button>
+      <button
+        data-testid="promise-update"
+        className="button"
+        onClick={() => {
+          const id = toast.promise(new Promise(() => {}), { loading: 'Loading...' });
+          setTimeout(() => toast.success('Updated', { id }), 500);
+        }}
+      >
+        Render Promise Toast And Update It
+      </button>
+      <button
         data-testid="rsf-promise"
         data-finally={isFinally ? '1' : '0'}
         className="button"
