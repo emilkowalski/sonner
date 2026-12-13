@@ -515,6 +515,14 @@ const Toast = (props: ToastProps) => {
   );
 };
 
+function getActiveElement(doc: Document): Element | null {
+  let activeElement = doc.activeElement;
+  while (activeElement?.shadowRoot?.activeElement) {
+    activeElement = activeElement.shadowRoot.activeElement;
+  }
+  return activeElement;
+}
+
 function getDocumentDirection(): ToasterProps['dir'] {
   if (typeof window === 'undefined') return 'ltr';
   if (typeof document === 'undefined') return 'ltr'; // For Fresh purpose
@@ -770,13 +778,28 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
   }, [hotkey]);
 
   React.useEffect(() => {
-    if (listRef.current) {
+    const listNode = listRef.current;
+    if (listNode) {
+      const rootNode = listNode.getRootNode();
       return () => {
+        if (listNode.isConnected) return;
         if (lastFocusedElementRef.current) {
-          lastFocusedElementRef.current.focus({ preventScroll: true });
+          const ownerDocument = listNode.ownerDocument ?? document;
+          const activeElement = getActiveElement(ownerDocument);
+          const rootActiveElement =
+            'activeElement' in rootNode ? (rootNode as Document | ShadowRoot).activeElement : null;
+          const isFocusLost =
+            !activeElement || activeElement === ownerDocument.body || activeElement === ownerDocument.documentElement;
+          const isFocusWithinList =
+            (activeElement !== null && listNode.contains(activeElement)) ||
+            (rootActiveElement !== null && listNode.contains(rootActiveElement));
+
+          if (isFocusWithinRef.current && (isFocusLost || isFocusWithinList)) {
+            lastFocusedElementRef.current.focus({ preventScroll: true });
+          }
           lastFocusedElementRef.current = null;
-          isFocusWithinRef.current = false;
         }
+        isFocusWithinRef.current = false;
       };
     }
   }, [listRef.current]);
@@ -821,10 +844,10 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
             onBlur={(event) => {
               if (isFocusWithinRef.current && !event.currentTarget.contains(event.relatedTarget)) {
                 isFocusWithinRef.current = false;
-                if (lastFocusedElementRef.current) {
+                if (lastFocusedElementRef.current && !event.relatedTarget) {
                   lastFocusedElementRef.current.focus({ preventScroll: true });
-                  lastFocusedElementRef.current = null;
                 }
+                lastFocusedElementRef.current = null;
               }
             }}
             onFocus={(event) => {
