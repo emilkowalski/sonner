@@ -40,6 +40,18 @@ test.describe('Basic functionality', () => {
     await expect(toast.promise(rejectedPromise, {}).unwrap()).rejects.toThrow('Promise rejected');
   });
 
+  test('handle synchronous errors from promise factories', async ({ page }) => {
+    const error = new Error('Promise factory rejected');
+
+    const promiseFactory = () => {
+      throw error;
+    };
+
+    const result = toast.promise(promiseFactory, {});
+
+    await expect(result.unwrap()).rejects.toBe(error);
+  });
+
   test('promise toast with extended configuration', async ({ page }) => {
     await page.getByTestId('extended-promise').click();
 
