@@ -10,7 +10,7 @@ To start using the library, install it in your project:
 npm install sonner
 ```
 
-Alternatively you can use the `/ask-sonner` skill to do it for you and help you with any other Sonner-related questions.
+Alternatively you can use the [`/ask-sonner` skill](https://aiforui.dev/skills/ask-sonner) to do it for you and help you with any other Sonner-related questions.
 
 ```bash
 npx skills add https://github.com/emilkowalski/skills --skill ask-sonner
