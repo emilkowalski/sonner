@@ -190,13 +190,18 @@ const Toast = (props: ToastProps) => {
   }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
 
   const deleteToast = React.useCallback(() => {
+    // A toast that leaves on its own (timer, close button, swipe) is gone for the store from now
+    // on, so a toast created under its id is a new one. A dismissed toast is marked by the store.
+    if (!toast.delete) ToastState.dismissedToasts.add(toast.id);
+
     // Save the offset for the exit swipe animation
     setRemoved(true);
     setOffsetBeforeRemove(offset.current);
     setHeights((h) => h.filter((height) => height.toastId !== toast.id));
 
     setTimeout(() => {
-      removeToast(toast);
+      // Already unmounted if a new toast took the id, which now belongs to that toast
+      if (toastRef.current) removeToast(toast);
     }, TIME_BEFORE_UNMOUNT);
   }, [toast, removeToast, setHeights, offset]);
 
@@ -656,7 +661,11 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
 
   const removeToast = React.useCallback((toastToRemove: ToastT) => {
     setToasts((toasts) => {
-      if (!toasts.find((toast) => toast.id === toastToRemove.id)?.delete) {
+      // Only while the id still belongs to the leaving toast: a new toast may have taken it since
+      if (
+        !toasts.find((toast) => toast.id === toastToRemove.id)?.delete &&
+        ToastState.dismissedToasts.has(toastToRemove.id)
+      ) {
         ToastState.dismiss(toastToRemove.id);
       }
 
@@ -667,9 +676,16 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
   React.useEffect(() => {
     return ToastState.subscribe((toast) => {
       if ((toast as ToastToDismiss).dismiss) {
-        // Prevent batching of other state updates
-        requestAnimationFrame(() => {
-          setToasts((toasts) => toasts.map((t) => (t.id === toast.id ? { ...t, delete: true } : t)));
+        // Applied like a create below, so both land in the order the store published them and a
+        // dismissal can't mark a toast created after it
+        setTimeout(() => {
+          ReactDOM.flushSync(() => {
+            setToasts((toasts) =>
+              (toast as ToastToDismiss).replaced
+                ? toasts.filter((t) => t.id !== toast.id)
+                : toasts.map((t) => (t.id === toast.id ? { ...t, delete: true } : t)),
+            );
+          });
         });
         return;
       }

@@ -462,6 +462,29 @@ export default function Home({ searchParams }: any) {
         Dismiss and recreate a toast synchronously
       </button>
       <button
+        data-testid="replace-while-leaving"
+        className="button"
+        onClick={() => {
+          toast('Approved', { id: 'decision', duration: 500 });
+          // Lands while the first toast plays its exit animation
+          setTimeout(() => toast('Rejected', { id: 'decision', duration: 10000 }), 600);
+        }}
+      >
+        Replace a toast while it closes on its own
+      </button>
+      <button
+        data-testid="replace-after-dismiss"
+        className="button"
+        onClick={() => {
+          toast('First result', { id: 'result', duration: 10000 });
+          setTimeout(() => toast.dismiss('result'), 100);
+          // Lands while the dismissed toast plays its exit animation
+          setTimeout(() => toast('Second result', { id: 'result', duration: 10000 }), 200);
+        }}
+      >
+        Replace a toast while it is being dismissed
+      </button>
+      <button
         data-testid="react-node-description-wide"
         className="button"
         onClick={() =>
