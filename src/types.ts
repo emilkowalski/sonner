@@ -192,6 +192,8 @@ export type Theme = 'light' | 'dark';
 export interface ToastToDismiss {
   id: number | string;
   dismiss: boolean;
+  // The id was taken by a new toast: drop the old one at once instead of animating it out
+  replaced?: boolean;
 }
 
 export type ExternalToast = Omit<ToastT, 'id' | 'type' | 'title' | 'jsx' | 'delete' | 'promise'> & {

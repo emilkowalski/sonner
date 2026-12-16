@@ -437,6 +437,25 @@ test.describe('Basic functionality', () => {
     await expect(page.getByText('Remounted toast')).toHaveCount(1);
   });
 
+  test('toast created under the id of a toast that closes on its own is shown', async ({ page }) => {
+    await page.getByTestId('replace-while-leaving').click();
+    await expect(page.getByText('Approved')).toHaveCount(1);
+
+    // Past the exit animation of the first toast
+    await page.waitForTimeout(1000);
+    await expect(page.getByText('Rejected')).toHaveCount(1);
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+  });
+
+  test('toast created under the id of a dismissed toast is shown', async ({ page }) => {
+    await page.getByTestId('replace-after-dismiss').click();
+
+    // Past the exit animation of the dismissed toast
+    await page.waitForTimeout(800);
+    await expect(page.getByText('Second result')).toHaveCount(1);
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+  });
+
   test('description fills the width of the toast', async ({ page }) => {
     await page.getByTestId('react-node-description-wide').click();
 

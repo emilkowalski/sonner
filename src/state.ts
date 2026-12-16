@@ -109,6 +109,9 @@ class Observer {
       // The previous toast with this id is gone, so this is a brand new toast. Drop the old
       // one instead of merging into it, otherwise its props (e.g. `action`) leak into the new one.
       this.toasts = this.toasts.filter((toast) => toast.id !== id);
+      // It may still be on screen, playing its exit animation. Subscribers drop it now, so the
+      // new toast is not merged into it and removed together with it.
+      this.subscribers.forEach((subscriber) => subscriber({ id, dismiss: true, replaced: true }));
     }
 
     const alreadyExists = wasDismissed
@@ -146,6 +149,13 @@ class Observer {
         this.subscribers.forEach((subscriber) => subscriber({ id: toast.id, dismiss: true }));
       });
 
+      return id;
+    }
+
+    // A toast that is already leaving or gone has no dismissal left for a later `create` to
+    // cancel. Hand it over at once, so a toast created under this id next is a new one.
+    if (this.dismissedToasts.has(id) && !this.pendingDismissals.has(id)) {
+      this.subscribers.forEach((subscriber) => subscriber({ id, dismiss: true }));
       return id;
     }
 
