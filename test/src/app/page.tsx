@@ -416,6 +416,18 @@ export default function Home({ searchParams }: any) {
         Toast without action and the same fixed id
       </button>
       <button
+        data-testid="recreate-dismissed-toast"
+        className="button"
+        onClick={() => {
+          toast('First toast', { id: 'recreated-id' });
+          setTimeout(() => toast.dismiss('recreated-id'), 500);
+          // Still animating out
+          setTimeout(() => toast('Recreated toast', { id: 'recreated-id' }), 600);
+        }}
+      >
+        Recreate a toast while it closes
+      </button>
+      <button
         data-testid="history-flood"
         className="button"
         onClick={() => {
