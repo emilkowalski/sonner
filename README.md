@@ -34,6 +34,16 @@ function App() {
 }
 ```
 
+Set different default durations by toast type with `toastOptions.durationByType`.
+An individual toast's `duration` still takes priority; unlisted types use the configured general duration.
+
+```jsx
+<Toaster closeButton toastOptions={{ durationByType: { warning: 8000, error: Infinity } }} />
+```
+
+Use the `default` key for toasts created with `toast()`. Use `Infinity` to leave a toast visible until dismissed.
+Loading toasts still wait for a result or manual dismissal.
+
 ## Documentation
 
 Find the full API reference in the [documentation](https://sonner.emilkowal.ski/getting-started).
