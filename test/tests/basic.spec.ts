@@ -12,6 +12,29 @@ test.describe('Basic functionality', () => {
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   });
 
+  test('uses type-specific durations unless the individual toast overrides them', async ({ page }) => {
+    await page.goto('/?durationByType');
+    const trigger = page.getByTestId('duration-by-type');
+    await expect(trigger).toBeVisible();
+    await page.clock.install();
+    await trigger.click();
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(100);
+    await expect(page.getByTestId('duration-override')).toHaveCount(1);
+    await expect(page.getByTestId('duration-fallback')).toHaveCount(1);
+    await expect(page.getByTestId('duration-warning')).toHaveCount(1);
+    await expect(page.getByTestId('duration-error')).toHaveCount(1);
+
+    await page.clock.runFor(650);
+    await expect(page.getByTestId('duration-override')).toHaveCount(0);
+    await expect(page.getByTestId('duration-fallback')).toHaveCount(0);
+    await expect(page.getByTestId('duration-warning')).toHaveCount(1);
+    await expect(page.getByTestId('duration-error')).toHaveCount(1);
+
+    await page.clock.runFor(600);
+    await expect(page.getByTestId('duration-warning')).toHaveCount(0);
+    await expect(page.getByTestId('duration-error')).toHaveCount(1);
+  });
   test('various toast types are rendered correctly', async ({ page }) => {
     await page.getByTestId('success').click();
     await expect(page.getByText('My Success Toast', { exact: true })).toHaveCount(1);

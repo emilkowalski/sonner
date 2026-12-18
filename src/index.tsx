@@ -201,7 +201,7 @@ const Toast = (props: ToastProps) => {
   }, [toast, removeToast, setHeights, offset]);
 
   React.useEffect(() => {
-    if ((toast.promise && toastType === 'loading') || toast.duration === Infinity || toast.type === 'loading') return;
+    if (duration === Infinity || toastType === 'loading') return;
     let timeoutId: NodeJS.Timeout;
 
     // Pause the timer on each hover
@@ -238,7 +238,7 @@ const Toast = (props: ToastProps) => {
     }
 
     return () => clearTimeout(timeoutId);
-  }, [expanded, interacting, toast, toastType, isDocumentHidden, deleteToast]);
+  }, [expanded, interacting, toast, toastType, duration, isDocumentHidden, deleteToast]);
 
   React.useEffect(() => {
     if (toast.delete) {
@@ -865,7 +865,9 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
                   index={index}
                   toast={toast}
                   defaultRichColors={richColors}
-                  duration={toastOptions?.duration ?? duration}
+                  duration={
+                    toastOptions?.durationByType?.[toast.type ?? 'default'] || (toastOptions?.duration ?? duration)
+                  }
                   className={toastOptions?.className}
                   descriptionClassName={toastOptions?.descriptionClassName}
                   invert={invert}

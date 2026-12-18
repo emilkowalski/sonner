@@ -109,6 +109,8 @@ interface ToastOptions {
   cancelButtonStyle?: React.CSSProperties;
   actionButtonStyle?: React.CSSProperties;
   duration?: number;
+  /** Defaults by toast type, in milliseconds. Use Infinity to disable auto-dismiss. */
+  durationByType?: Partial<Record<ToastTypes, number>>;
   unstyled?: boolean;
   classNames?: ToastClassnames;
   closeButtonAriaLabel?: string;

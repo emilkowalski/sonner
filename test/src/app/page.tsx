@@ -27,6 +27,22 @@ export default function Home({ searchParams }: any) {
   return (
     <>
       {searchParams.toastOnMount === '' ? <ToastOnMount /> : null}
+      {searchParams.durationByType === '' ? (
+        <button
+          data-testid="duration-by-type"
+          onClick={() => {
+            toast.success('Uses the general duration', { testId: 'duration-fallback' });
+            toast.warning('Uses the warning duration', { testId: 'duration-warning' });
+            toast.error('Waits for dismissal', { testId: 'duration-error' });
+            toast.warning('Overrides the warning duration', {
+              duration: 200,
+              testId: 'duration-override',
+            });
+          }}
+        >
+          Show toasts with different durations
+        </button>
+      ) : null}
       <button data-testid="theme-button" className="button" onClick={() => setTheme('dark')}>
         Change theme
       </button>
@@ -480,6 +496,9 @@ export default function Home({ searchParams }: any) {
         position={searchParams.position || 'bottom-right'}
         swipeDirections={searchParams.swipeDirections ? searchParams.swipeDirections.split(',') : undefined}
         toastOptions={{
+          ...(searchParams.durationByType === ''
+            ? { duration: 400, durationByType: { warning: 1000, error: Infinity } }
+            : {}),
           actionButtonStyle: { backgroundColor: 'rgb(219, 239, 255)' },
           cancelButtonStyle: { backgroundColor: 'rgb(254, 226, 226)' },
           closeButtonAriaLabel: showAriaLabels ? 'Yeet the notice' : undefined,
