@@ -383,6 +383,15 @@ test.describe('Basic functionality', () => {
     await expect(newToast).toHaveText('Toast without action');
   });
 
+  test('a toast created with the id of a toast that is still closing is shown', async ({ page }) => {
+    await page.getByTestId('recreate-dismissed-toast').click();
+    await expect(page.getByText('Recreated toast')).toHaveCount(1);
+
+    // Long enough for the exit of the dismissed toast to have removed the new one
+    await page.waitForTimeout(500);
+    await expect(page.getByText('Recreated toast')).toHaveCount(1);
+  });
+
   test('dismissed toasts do not pile up in the history', async ({ page }) => {
     await page.getByTestId('history-flood').click();
     await expect(page.getByTestId('history-size')).toHaveText('100');

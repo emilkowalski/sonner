@@ -189,16 +189,22 @@ const Toast = (props: ToastProps) => {
     });
   }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
 
+  const removeTimeoutRef = React.useRef<ReturnType<typeof setTimeout>>();
+
   const deleteToast = React.useCallback(() => {
     // Save the offset for the exit swipe animation
     setRemoved(true);
     setOffsetBeforeRemove(offset.current);
     setHeights((h) => h.filter((height) => height.toastId !== toast.id));
 
-    setTimeout(() => {
+    removeTimeoutRef.current = setTimeout(() => {
       removeToast(toast);
     }, TIME_BEFORE_UNMOUNT);
   }, [toast, removeToast, setHeights, offset]);
+
+  // A toast unmounted before its exit ends (e.g. replaced by a new toast with its id)
+  // mustn't remove the toast that took its place.
+  React.useEffect(() => () => clearTimeout(removeTimeoutRef.current), []);
 
   React.useEffect(() => {
     if ((toast.promise && toastType === 'loading') || toast.duration === Infinity || toast.type === 'loading') return;
@@ -669,6 +675,8 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
       if ((toast as ToastToDismiss).dismiss) {
         // Prevent batching of other state updates
         requestAnimationFrame(() => {
+          // A toast created with this id since the dismissal is a new one, keep it
+          if (!ToastState.dismissedToasts.has(toast.id)) return;
           setToasts((toasts) => toasts.map((t) => (t.id === toast.id ? { ...t, delete: true } : t)));
         });
         return;
@@ -676,6 +684,12 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
 
       // Prevent batching, temp solution.
       setTimeout(() => {
+        // A toast with this id that's still animating out was dismissed, so this is a new
+        // toast. Unmount the old one first, otherwise the new one merges into it and closes too.
+        ReactDOM.flushSync(() => {
+          setToasts((toasts) => toasts.filter((t) => t.id !== toast.id || !t.delete));
+        });
+
         ReactDOM.flushSync(() => {
           setToasts((toasts) => {
             const indexOfExistingToast = toasts.findIndex((t) => t.id === toast.id);
