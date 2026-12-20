@@ -138,6 +138,62 @@ test.describe('Basic functionality', () => {
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
   });
 
+  test('toast is not removed while focus is inside it', async ({ page }) => {
+    await page.getByTestId('close-button').click();
+    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+
+    await page.locator('[data-close-button]').focus();
+    await expect(page.locator('[data-sonner-toast]')).toHaveAttribute('data-paused', 'true');
+
+    // Longer than the default 4s duration
+    await page.waitForTimeout(5000);
+    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+
+    await page.getByTestId('theme-button').focus();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 6000 });
+  });
+
+  test('toast clicked with the mouse still expires after the pointer leaves', async ({ page }) => {
+    await page.getByTestId('default-button').click();
+    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+
+    // Clicking focuses the toast, but that alone should not pin it
+    await page.locator('[data-sonner-toast]').click();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('[data-sonner-toast]')).toHaveAttribute('data-paused', 'false');
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 6000 });
+  });
+
+  test('toast updated by id while hovered gets a full duration after leaving', async ({ page }) => {
+    await page.getByTestId('update-toast-while-hovered').click();
+    await expect(page.getByText('Saving')).toBeVisible();
+
+    // Hover partway through the 2s duration, then let the update land
+    await page.waitForTimeout(1000);
+    await page.hover('[data-sonner-toast]');
+    await expect(page.getByText('Saved')).toBeVisible();
+
+    await page.mouse.move(0, 0);
+    // The updated toast should still be around well past the ~1s that was
+    // left of the original duration
+    await page.waitForTimeout(1500);
+    await expect(page.getByText('Saved')).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 3000 });
+  });
+
+  test('toast still expires when an update removes the focused element', async ({ page }) => {
+    await page.getByTestId('update-toast-removing-action').click();
+    await expect(page.getByText('Action toast here')).toBeVisible();
+
+    await page.locator('[data-button]').focus();
+    await expect(page.locator('[data-sonner-toast]')).toHaveAttribute('data-paused', 'true');
+
+    // The update removes the focused action button; the toast should not
+    // stay paused forever waiting for a blur that never comes
+    await expect(page.getByText('Updated without action')).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 5000 });
+  });
+
   test('toast is not removed if duration is set to infinity', async ({ page }) => {
     await page.getByTestId('infinity-toast').click();
 

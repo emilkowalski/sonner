@@ -225,6 +225,34 @@ export default function Home({ searchParams }: any) {
         Updated Toast Duration
       </button>
       <button
+        data-testid="update-toast-while-hovered"
+        className="button"
+        onClick={() => {
+          toast('Saving', { id: 'sync', duration: 2000 });
+          setTimeout(() => {
+            toast('Saved', { id: 'sync', duration: 2000 });
+          }, 1500);
+        }}
+      >
+        Update Toast While Hovered
+      </button>
+      <button
+        data-testid="update-toast-removing-action"
+        className="button"
+        onClick={() => {
+          toast('Action toast here', {
+            id: 'action-sync',
+            duration: 2000,
+            action: { label: 'Undo', onClick: () => {} },
+          });
+          setTimeout(() => {
+            toast('Updated without action', { id: 'action-sync', duration: 2000, action: undefined });
+          }, 800);
+        }}
+      >
+        Update Toast Removing Action
+      </button>
+      <button
         data-testid="string-description"
         className="button"
         onClick={() => toast('Custom Description', { description: 'string description' })}
