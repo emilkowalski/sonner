@@ -15,7 +15,6 @@ import {
   type ToasterProps,
   type ToastProps,
   type ToastT,
-  type ToastToDismiss,
 } from './types';
 
 // Visible toasts amount
@@ -61,6 +60,10 @@ function getDefaultSwipeDirections(position: string): Array<SwipeDirection> {
   return directions;
 }
 
+// Only displayed toasts have a running lifetime. Keep their clock going across
+// a missing Toaster, without expiring messages queued before the first mount.
+const detachedTimers = new WeakMap<ToastT, { expiresAt: number; timer: ReturnType<typeof setTimeout> }>();
+
 const Toast = (props: ToastProps) => {
   const {
     invert: ToasterInvert,
@@ -99,7 +102,7 @@ const Toast = (props: ToastProps) => {
   const [offsetBeforeRemove, setOffsetBeforeRemove] = React.useState(0);
   const [initialHeight, setInitialHeight] = React.useState(0);
   const remainingTime = React.useRef(toast.duration || durationFromToaster || TOAST_LIFETIME);
-  const dragStartTime = React.useRef<Date | null>(null);
+  const dragStartTime = React.useRef(0);
   const toastRef = React.useRef<HTMLLIElement>(null);
   const isFront = index === 0;
   const isVisible = index + 1 <= visibleToasts;
@@ -122,9 +125,9 @@ const Toast = (props: ToastProps) => {
     () => toast.duration || durationFromToaster || TOAST_LIFETIME,
     [toast.duration, durationFromToaster],
   );
-  const closeTimerStartTimeRef = React.useRef(0);
+
   const offset = React.useRef(0);
-  const lastCloseTimerStartTimeRef = React.useRef(0);
+
   const pointerStartRef = React.useRef<{ x: number; y: number } | null>(null);
   const [y, x] = position.split('-');
   const toastsHeightBefore = React.useMemo(() => {
@@ -145,12 +148,21 @@ const Toast = (props: ToastProps) => {
 
   const invert = toast.invert || ToasterInvert;
   const disabled = toastType === 'loading';
+  const [wasLoading, setWasLoading] = React.useState(disabled);
+  React.useEffect(() => {
+    if (disabled) setWasLoading(true);
+  }, [disabled]);
 
   offset.current = React.useMemo(() => heightIndex * gap + toastsHeightBefore, [heightIndex, toastsHeightBefore]);
 
   React.useEffect(() => {
-    remainingTime.current = duration;
-  }, [duration]);
+    const detached = detachedTimers.get(toast);
+    if (detached) {
+      clearTimeout(detached.timer);
+      detachedTimers.delete(toast);
+    }
+    remainingTime.current = detached ? Math.max(0, detached.expiresAt - Date.now()) : duration;
+  }, [toast, duration]);
 
   React.useEffect(() => {
     // Trigger enter animation without using CSS animation
@@ -169,83 +181,93 @@ const Toast = (props: ToastProps) => {
   }, [setHeights, toast.id]);
 
   React.useLayoutEffect(() => {
-    // Keep height up to date with the content in case it updates
-    if (!mounted) return;
-    const toastNode = toastRef.current;
-    const originalHeight = toastNode.style.height;
-    toastNode.style.height = 'auto';
-    const newHeight = toastNode.getBoundingClientRect().height;
-    toastNode.style.height = originalHeight;
+    if (!mounted || removed) return;
+    const node = toastRef.current;
+    if (!node) return;
+    const measure = () => {
+      const originalHeight = node.style.height;
+      node.style.height = 'auto';
+      const height = node.offsetHeight;
+      node.style.height = originalHeight;
+      setInitialHeight(height);
+      setHeights((heights) => heights.map((item) => (item.toastId === toast.id ? { ...item, height } : item)));
+    };
+    measure();
 
-    setInitialHeight(newHeight);
-
-    setHeights((heights) => {
-      const alreadyExists = heights.find((height) => height.toastId === toast.id);
-      if (!alreadyExists) {
-        return [{ toastId: toast.id, height: newHeight, position: toast.position }, ...heights];
-      } else {
-        return heights.map((height) => (height.toastId === toast.id ? { ...height, height: newHeight } : height));
-      }
+    // Rewrapping can change the natural height even while the stack sets an
+    // explicit height. Ignore height-only changes caused by our own animation.
+    if (typeof ResizeObserver === 'undefined') return;
+    let width = node.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (node.offsetWidth === width) return;
+      width = node.offsetWidth;
+      measure();
     });
-  }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mounted, removed, toast, setHeights]);
 
   const deleteToast = React.useCallback(() => {
-    // Save the offset for the exit swipe animation
+    if (!toast.delete) ToastState.close(toast);
     setRemoved(true);
     setOffsetBeforeRemove(offset.current);
     setHeights((h) => h.filter((height) => height.toastId !== toast.id));
-
-    setTimeout(() => {
-      removeToast(toast);
-    }, TIME_BEFORE_UNMOUNT);
-  }, [toast, removeToast, setHeights, offset]);
+  }, [toast, setHeights]);
 
   React.useEffect(() => {
-    if ((toast.promise && toastType === 'loading') || toast.duration === Infinity || toast.type === 'loading') return;
-    let timeoutId: NodeJS.Timeout;
+    if (!removed) return;
+    const timer = setTimeout(() => removeToast(toast), TIME_BEFORE_UNMOUNT);
+    return () => clearTimeout(timer);
+  }, [removed, toast, removeToast]);
 
-    // Pause the timer on each hover
-    const pauseTimer = () => {
-      if (lastCloseTimerStartTimeRef.current < closeTimerStartTimeRef.current) {
-        // Get the elapsed time since the timer started
-        const elapsedTime = new Date().getTime() - closeTimerStartTimeRef.current;
-
-        remainingTime.current = remainingTime.current - elapsedTime;
-      }
-
-      lastCloseTimerStartTimeRef.current = new Date().getTime();
+  React.useEffect(() => {
+    if (removed || toast.delete || disabled || duration === Infinity || expanded || interacting || isDocumentHidden)
+      return;
+    const started = Date.now();
+    const timer = setTimeout(() => {
+      deleteToast();
+      toast.onAutoClose?.(toast);
+    }, remainingTime.current);
+    return () => {
+      clearTimeout(timer);
+      remainingTime.current = Math.max(0, remainingTime.current - (Date.now() - started));
     };
+  }, [expanded, interacting, toast, disabled, duration, isDocumentHidden, removed, deleteToast]);
 
-    const startTimer = () => {
-      // setTimeout(, Infinity) behaves as if the delay is 0.
-      // As a result, the toast would be closed immediately, giving the appearance that it was never rendered.
-      // See: https://github.com/denysdovhan/wtfjs?tab=readme-ov-file#an-infinite-timeout
-      if (remainingTime.current === Infinity) return;
-
-      closeTimerStartTimeRef.current = new Date().getTime();
-
-      // Let the toast know it has started
-      timeoutId = setTimeout(() => {
-        toast.onAutoClose?.(toast);
-        deleteToast();
+  React.useEffect(() => {
+    if (disabled || duration === Infinity || toast.delete || removed) return;
+    return () => {
+      if (!ToastState.getActiveToasts().includes(toast)) return;
+      const expiresAt = Date.now() + remainingTime.current;
+      const timer = setTimeout(() => {
+        detachedTimers.delete(toast);
+        ToastState.close(toast);
       }, remainingTime.current);
+      detachedTimers.set(toast, { expiresAt, timer });
     };
-
-    if (expanded || interacting || isDocumentHidden) {
-      pauseTimer();
-    } else {
-      startTimer();
-    }
-
-    return () => clearTimeout(timeoutId);
-  }, [expanded, interacting, toast, toastType, isDocumentHidden, deleteToast]);
+  }, [toast, disabled, duration, removed]);
 
   React.useEffect(() => {
-    if (toast.delete) {
+    if (toast.delete && !removed) {
       deleteToast();
       toast.onDismiss?.(toast);
     }
-  }, [deleteToast, toast.delete]);
+  }, [deleteToast, toast, removed]);
+
+  function resetSwipe() {
+    pointerStartRef.current = null;
+    toastRef.current?.style.removeProperty('--swipe-amount-x');
+    toastRef.current?.style.removeProperty('--swipe-amount-y');
+    setIsSwiped(false);
+    setSwiping(false);
+    setSwipeDirection(null);
+  }
+
+  React.useEffect(() => {
+    if (!swiping || swipeOut) return;
+    window.addEventListener('blur', resetSwipe);
+    return () => window.removeEventListener('blur', resetSwipe);
+  }, [swiping, swipeOut]);
 
   function getLoadingIcon() {
     if (icons?.loading) {
@@ -262,7 +284,11 @@ const Toast = (props: ToastProps) => {
     return <Loader className={cn(classNames?.loader, toast?.classNames?.loader)} visible={toastType === 'loading'} />;
   }
 
-  const icon = toast.icon || icons?.[toastType] || getAsset(toastType);
+  const typeIcon =
+    toastType && toastType !== 'normal' && toastType !== 'default' && toastType !== 'action'
+      ? icons?.[toastType]
+      : undefined;
+  const icon = toast.icon || typeIcon || (toastType && getAsset(toastType));
 
   return (
     <li
@@ -281,6 +307,7 @@ const Toast = (props: ToastProps) => {
       data-styled={!Boolean(toast.jsx || toast.unstyled || unstyled)}
       data-mounted={mounted}
       data-promise={Boolean(toast.promise)}
+      data-was-loading={wasLoading}
       data-swiped={isSwiped}
       data-removed={removed}
       data-visible={isVisible}
@@ -307,24 +334,21 @@ const Toast = (props: ToastProps) => {
           ...toast.style,
         } as React.CSSProperties
       }
-      onDragEnd={() => {
-        setSwiping(false);
-        setSwipeDirection(null);
-        pointerStartRef.current = null;
-      }}
+      onDragEnd={resetSwipe}
+      onPointerCancel={resetSwipe}
       onPointerDown={(event) => {
-        if (event.button === 2) return; // Return early on right click
-        if (disabled || !dismissible) return;
-        dragStartTime.current = new Date();
+        if (event.button !== 0 || disabled || !dismissible) return;
+        const target = event.target as HTMLElement;
+        if (target.closest('button')) return;
+        dragStartTime.current = Date.now();
         setOffsetBeforeRemove(offset.current);
         // Ensure we maintain correct pointer capture even when going outside of the toast (e.g. when swiping)
         (event.target as HTMLElement).setPointerCapture(event.pointerId);
-        if ((event.target as HTMLElement).tagName === 'BUTTON') return;
         setSwiping(true);
         pointerStartRef.current = { x: event.clientX, y: event.clientY };
       }}
       onPointerUp={() => {
-        if (swipeOut || !dismissible) return;
+        if (!pointerStartRef.current || swipeOut || !dismissible) return;
 
         pointerStartRef.current = null;
         const swipeAmountX = Number(
@@ -333,7 +357,7 @@ const Toast = (props: ToastProps) => {
         const swipeAmountY = Number(
           toastRef.current?.style.getPropertyValue('--swipe-amount-y').replace('px', '') || 0,
         );
-        const timeTaken = new Date().getTime() - dragStartTime.current?.getTime();
+        const timeTaken = Date.now() - dragStartTime.current;
 
         const swipeAmount = swipeDirection === 'x' ? swipeAmountX : swipeAmountY;
         const velocity = Math.abs(swipeAmount) / timeTaken;
@@ -348,8 +372,6 @@ const Toast = (props: ToastProps) => {
         if (isAllowedDirection && (Math.abs(swipeAmount) >= SWIPE_THRESHOLD || velocity > 0.11)) {
           setOffsetBeforeRemove(offset.current);
 
-          toast.onDismiss?.(toast);
-
           if (swipeDirection === 'x') {
             setSwipeOutDirection(swipeAmountX > 0 ? 'right' : 'left');
           } else {
@@ -357,25 +379,25 @@ const Toast = (props: ToastProps) => {
           }
 
           deleteToast();
+          toast.onDismiss?.(toast);
           setSwipeOut(true);
 
           return;
-        } else {
-          toastRef.current?.style.setProperty('--swipe-amount-x', `0px`);
-          toastRef.current?.style.setProperty('--swipe-amount-y', `0px`);
         }
-        setIsSwiped(false);
-        setSwiping(false);
-        setSwipeDirection(null);
+        resetSwipe();
       }}
       onPointerMove={(event) => {
         if (!pointerStartRef.current || !dismissible) return;
 
-        const isHighlighted = window.getSelection()?.toString().length > 0;
+        const isHighlighted = Boolean(window.getSelection()?.toString());
         if (isHighlighted) return;
 
         const yDelta = event.clientY - pointerStartRef.current.y;
         const xDelta = event.clientX - pointerStartRef.current.x;
+
+        // Give the browser time to start a text selection before a slow
+        // mouse drag sets user-select: none. Touch still tracks immediately.
+        if (event.pointerType === 'mouse' && !isSwiped && Math.max(Math.abs(xDelta), Math.abs(yDelta)) < 8) return;
 
         // Determine swipe direction if not already locked
         if (!swipeDirection && (Math.abs(xDelta) > 1 || Math.abs(yDelta) > 1)) {
@@ -445,12 +467,10 @@ const Toast = (props: ToastProps) => {
         </button>
       ) : null}
       {/* TODO: This can be cleaner */}
-      {(toastType || toast.icon || toast.promise) &&
-      toast.icon !== null &&
-      (icons?.[toastType] !== null || toast.icon) ? (
+      {(toastType || toast.icon || toast.promise) && toast.icon !== null && (typeIcon !== null || toast.icon) ? (
         <div data-icon="" className={cn(classNames?.icon, toast?.classNames?.icon)}>
-          {/* Promise toasts keep the loader mounted after they settle so it can animate out */}
-          {toastType === 'loading' ? toast.icon || getLoadingIcon() : toast.promise ? getLoadingIcon() : null}
+          {/* Keep the loader mounted while the result icon fades in */}
+          {toastType === 'loading' ? toast.icon || getLoadingIcon() : wasLoading ? getLoadingIcon() : null}
           {toastType !== 'loading' ? icon : null}
         </div>
       ) : null}
@@ -529,7 +549,8 @@ function getDocumentDirection(): ToasterProps['dir'] {
 }
 
 function assignOffset(defaultOffset: ToasterProps['offset'], mobileOffset: ToasterProps['mobileOffset']) {
-  const styles = {} as React.CSSProperties;
+  const styles: Record<string, string> = {};
+  const sides = ['top', 'right', 'bottom', 'left'] as const;
 
   [defaultOffset, mobileOffset].forEach((offset, index) => {
     const isMobile = index === 1;
@@ -537,7 +558,7 @@ function assignOffset(defaultOffset: ToasterProps['offset'], mobileOffset: Toast
     const defaultValue = isMobile ? MOBILE_VIEWPORT_OFFSET : VIEWPORT_OFFSET;
 
     function assignAll(offset: string | number) {
-      ['top', 'right', 'bottom', 'left'].forEach((key) => {
+      sides.forEach((key) => {
         styles[`${prefix}-${key}`] = typeof offset === 'number' ? `${offset}px` : offset;
       });
     }
@@ -545,12 +566,9 @@ function assignOffset(defaultOffset: ToasterProps['offset'], mobileOffset: Toast
     if (typeof offset === 'number' || typeof offset === 'string') {
       assignAll(offset);
     } else if (typeof offset === 'object') {
-      ['top', 'right', 'bottom', 'left'].forEach((key) => {
-        if (offset[key] === undefined) {
-          styles[`${prefix}-${key}`] = defaultValue;
-        } else {
-          styles[`${prefix}-${key}`] = typeof offset[key] === 'number' ? `${offset[key]}px` : offset[key];
-        }
+      sides.forEach((key) => {
+        const value = offset[key] ?? defaultValue;
+        styles[`${prefix}-${key}`] = typeof value === 'number' ? `${value}px` : value;
       });
     } else {
       assignAll(defaultValue);
@@ -560,45 +578,46 @@ function assignOffset(defaultOffset: ToasterProps['offset'], mobileOffset: Toast
   return styles;
 }
 
-function useSonner() {
-  const [activeToasts, setActiveToasts] = React.useState<ToastT[]>([]);
+function useToastList(animateExit: boolean) {
+  const [toasts, setToasts] = React.useState<ToastT[]>([]);
 
   React.useEffect(() => {
-    return ToastState.subscribe((toast) => {
-      if ((toast as ToastToDismiss).dismiss) {
-        setTimeout(() => {
-          ReactDOM.flushSync(() => {
-            setActiveToasts((toasts) => toasts.filter((t) => t.id !== toast.id));
-          });
-        });
-        return;
-      }
-
-      // Prevent batching, temp solution.
-      setTimeout(() => {
+    let subscribed = true;
+    const unsubscribe = ToastState.subscribe((event) => {
+      // Preserve publication order even when nested timers are throttled. Defer
+      // flushSync until we're outside the effect that may have created a toast.
+      queueMicrotask(() => {
+        if (!subscribed) return;
         ReactDOM.flushSync(() => {
-          setActiveToasts((toasts) => {
-            const indexOfExistingToast = toasts.findIndex((t) => t.id === toast.id);
-
-            // Update the toast if it already exists
-            if (indexOfExistingToast !== -1) {
-              return [
-                ...toasts.slice(0, indexOfExistingToast),
-                { ...toasts[indexOfExistingToast], ...toast },
-                ...toasts.slice(indexOfExistingToast + 1),
-              ];
+          setToasts((current) => {
+            if ('dismiss' in event) {
+              if (!animateExit) return current.filter((t) => t.id !== event.id);
+              return current.map((t) => (t.id === event.id ? ToastState.markForExit(t) : t));
             }
-
-            return [toast, ...toasts];
+            const existing = current.find((t) => t.id === event.id);
+            if (!existing) return [event, ...current];
+            if (existing.delete) return [event, ...current.filter((t) => t !== existing)];
+            return current.map((t) => (t === existing ? event : t));
           });
         });
       });
     });
+    return () => {
+      subscribed = false;
+      unsubscribe();
+    };
+  }, [animateExit]);
+
+  const removeToast = React.useCallback((toast: ToastT) => {
+    setToasts((current) => current.filter((t) => t !== toast));
   }, []);
 
-  return {
-    toasts: activeToasts,
-  };
+  return { toasts, removeToast };
+}
+
+function useSonner() {
+  const { toasts } = useToastList(false);
+  return { toasts };
 }
 
 const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(props, ref) {
@@ -624,7 +643,7 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
     customAriaLabel,
     containerAriaLabel = 'Notifications',
   } = props;
-  const [toasts, setToasts] = React.useState<ToastT[]>([]);
+  const { toasts, removeToast } = useToastList(true);
   const filteredToasts = React.useMemo(() => {
     if (id) {
       return toasts.filter((toast) => toast.toasterId === id);
@@ -632,12 +651,11 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
     return toasts.filter((toast) => !toast.toasterId);
   }, [toasts, id]);
   const possiblePositions = React.useMemo(() => {
-    return Array.from(
-      new Set([position].concat(filteredToasts.filter((toast) => toast.position).map((toast) => toast.position))),
-    );
+    return Array.from(new Set([position].concat(filteredToasts.map((toast) => toast.position ?? position))));
   }, [filteredToasts, position]);
   const [heights, setHeights] = React.useState<HeightT[]>([]);
   const [expanded, setExpanded] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
   const [interacting, setInteracting] = React.useState(false);
   const [actualTheme, setActualTheme] = React.useState(
     theme !== 'system'
@@ -651,50 +669,8 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
 
   const listRef = React.useRef<HTMLOListElement>(null);
   const hotkeyLabel = hotkey.join('+').replace(/Key/g, '').replace(/Digit/g, '');
-  const lastFocusedElementRef = React.useRef<HTMLElement>(null);
-  const isFocusWithinRef = React.useRef(false);
-
-  const removeToast = React.useCallback((toastToRemove: ToastT) => {
-    setToasts((toasts) => {
-      if (!toasts.find((toast) => toast.id === toastToRemove.id)?.delete) {
-        ToastState.dismiss(toastToRemove.id);
-      }
-
-      return toasts.filter(({ id }) => id !== toastToRemove.id);
-    });
-  }, []);
-
-  React.useEffect(() => {
-    return ToastState.subscribe((toast) => {
-      if ((toast as ToastToDismiss).dismiss) {
-        // Prevent batching of other state updates
-        requestAnimationFrame(() => {
-          setToasts((toasts) => toasts.map((t) => (t.id === toast.id ? { ...t, delete: true } : t)));
-        });
-        return;
-      }
-
-      // Prevent batching, temp solution.
-      setTimeout(() => {
-        ReactDOM.flushSync(() => {
-          setToasts((toasts) => {
-            const indexOfExistingToast = toasts.findIndex((t) => t.id === toast.id);
-
-            // Update the toast if it already exists
-            if (indexOfExistingToast !== -1) {
-              return [
-                ...toasts.slice(0, indexOfExistingToast),
-                { ...toasts[indexOfExistingToast], ...toast },
-                ...toasts.slice(indexOfExistingToast + 1),
-              ];
-            }
-
-            return [toast, ...toasts];
-          });
-        });
-      });
-    });
-  }, []);
+  const lastFocusedElementRef = React.useRef<HTMLElement | null>(null);
+  const focusedElement = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     if (theme !== 'system') {
@@ -702,51 +678,49 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
       return;
     }
 
-    if (theme === 'system') {
-      // check if current preference is dark
-      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        // it's currently dark
-        setActualTheme('dark');
-      } else {
-        // it's not dark
-        setActualTheme('light');
-      }
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!query) return;
+    const update = () => setActualTheme(query.matches ? 'dark' : 'light');
+    update();
+    if (query.addEventListener) {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
     }
-
-    if (typeof window === 'undefined') return;
-    const darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-
-    try {
-      // Chrome & Firefox
-      darkMediaQuery.addEventListener('change', ({ matches }) => {
-        if (matches) {
-          setActualTheme('dark');
-        } else {
-          setActualTheme('light');
-        }
-      });
-    } catch (error) {
-      // Safari < 14
-      darkMediaQuery.addListener(({ matches }) => {
-        try {
-          if (matches) {
-            setActualTheme('dark');
-          } else {
-            setActualTheme('light');
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      });
-    }
+    query.addListener(update);
+    return () => query.removeListener(update);
   }, [theme]);
 
   React.useEffect(() => {
-    // Ensure expanded is always false when no toasts are present / only one left
-    if (toasts.length <= 1) {
-      setExpanded(false);
+    if (!filteredToasts.length) setExpanded(false);
+    // Removing a focused node does not always dispatch blur. Restore the
+    // opener only if the application has not already chosen a destination.
+    if (focusedElement.current && !focusedElement.current.isConnected) {
+      setFocused(false);
+      if (!listRef.current?.matches(':hover')) setExpanded(false);
+      if (document.activeElement === document.body) lastFocusedElementRef.current?.focus({ preventScroll: true });
+      lastFocusedElementRef.current = null;
+      focusedElement.current = null;
     }
-  }, [toasts]);
+  }, [filteredToasts]);
+
+  React.useEffect(() => {
+    if (!interacting) return;
+    const endPress = (event: Event) => {
+      setInteracting(false);
+      const inside = event
+        .composedPath()
+        .some((node) => node instanceof HTMLElement && node.hasAttribute('data-sonner-toaster'));
+      if (event.type !== 'pointerup' || !inside) setExpanded(false);
+    };
+    document.addEventListener('pointerup', endPress, true);
+    document.addEventListener('pointercancel', endPress, true);
+    window.addEventListener('blur', endPress);
+    return () => {
+      document.removeEventListener('pointerup', endPress, true);
+      document.removeEventListener('pointercancel', endPress, true);
+      window.removeEventListener('blur', endPress);
+    };
+  }, [interacting]);
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -768,18 +742,6 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
 
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [hotkey]);
-
-  React.useEffect(() => {
-    if (listRef.current) {
-      return () => {
-        if (lastFocusedElementRef.current) {
-          lastFocusedElementRef.current.focus({ preventScroll: true });
-          lastFocusedElementRef.current = null;
-          isFocusWithinRef.current = false;
-        }
-      };
-    }
-  }, [listRef.current]);
 
   return (
     // Remove item from normal navigation flow, only available via hotkey
@@ -819,24 +781,20 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
               } as React.CSSProperties
             }
             onBlur={(event) => {
-              if (isFocusWithinRef.current && !event.currentTarget.contains(event.relatedTarget)) {
-                isFocusWithinRef.current = false;
-                if (lastFocusedElementRef.current) {
-                  lastFocusedElementRef.current.focus({ preventScroll: true });
-                  lastFocusedElementRef.current = null;
-                }
+              if (event.currentTarget.contains(event.relatedTarget)) return;
+              setFocused(false);
+              if (!event.currentTarget.matches(':hover')) setExpanded(false);
+              if (event.relatedTarget) {
+                focusedElement.current = null;
+                lastFocusedElementRef.current = null;
               }
             }}
             onFocus={(event) => {
-              const isNotDismissible =
-                event.target instanceof HTMLElement && event.target.dataset.dismissible === 'false';
-
-              if (isNotDismissible) return;
-
-              if (!isFocusWithinRef.current) {
-                isFocusWithinRef.current = true;
+              setFocused(event.target.matches(':focus-visible'));
+              if (!focusedElement.current) {
                 lastFocusedElementRef.current = event.relatedTarget as HTMLElement;
               }
+              focusedElement.current = event.target;
             }}
             onMouseEnter={() => setExpanded(true)}
             onMouseMove={() => setExpanded(true)}
@@ -848,10 +806,7 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
             }}
             onDragEnd={() => setExpanded(false)}
             onPointerDown={(event) => {
-              const isNotDismissible =
-                event.target instanceof HTMLElement && event.target.dataset.dismissible === 'false';
-
-              if (isNotDismissible) return;
+              if (event.button !== 0) return;
               setInteracting(true);
             }}
             onPointerUp={() => setInteracting(false)}
@@ -860,7 +815,7 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
               .filter((toast) => (!toast.position && index === 0) || toast.position === position)
               .map((toast, index) => (
                 <Toast
-                  key={toast.id}
+                  key={ToastState.keyFor(toast)}
                   icons={icons}
                   index={index}
                   toast={toast}
@@ -871,7 +826,7 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
                   invert={invert}
                   visibleToasts={visibleToasts}
                   closeButton={toastOptions?.closeButton ?? closeButton}
-                  interacting={interacting}
+                  interacting={interacting || focused}
                   position={position}
                   style={toastOptions?.style}
                   unstyled={toastOptions?.unstyled}

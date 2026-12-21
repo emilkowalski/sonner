@@ -21,12 +21,22 @@ type titleT = (() => React.ReactNode) | React.ReactNode;
 // A toast keeps the id it was given, otherwise it gets the next one from the counter.
 // `custom` needs the same id `create` would pick, as it hands it to the JSX callback.
 const getToastId = (data?: { id?: number | string }) => {
-  return typeof data?.id === 'number' || data?.id?.length > 0 ? data.id : toastsCounter++;
+  const id = data?.id;
+  return typeof id === 'number' || id ? id : toastsCounter++;
 };
 
 class Observer {
-  subscribers: Array<(toast: ExternalToast | ToastToDismiss) => void>;
-  toasts: Array<ToastT | ToastToDismiss>;
+  subscribers: Array<(toast: ToastT | ToastToDismiss) => void>;
+  // The public id is reusable. Keep the React key stable only for live updates.
+  private nextKey = 0;
+  private keys = new WeakMap<ToastT, number>();
+  keyFor = (toast: ToastT) => this.keys.get(toast)!;
+  markForExit = (toast: ToastT) => {
+    const leaving = { ...toast, delete: true };
+    this.keys.set(leaving, this.keyFor(toast));
+    return leaving;
+  };
+  toasts: ToastT[];
   dismissedToasts: Set<string | number>;
   // Dismissals that have been requested but not handed to the subscribers yet
   private pendingDismissals: Map<string | number, number>;
@@ -45,7 +55,7 @@ class Observer {
     // A toast can be created before the `Toaster` had a chance to subscribe, e.g. when it's
     // called in an effect of a component rendered above the `Toaster`. Replay whatever is
     // still active so it doesn't get lost.
-    this.getActiveToasts().forEach((toast) => subscriber(toast as ToastT));
+    this.getActiveToasts().forEach((toast) => subscriber(toast));
 
     return () => {
       const index = this.subscribers.indexOf(subscriber);
@@ -58,8 +68,9 @@ class Observer {
   };
 
   addToast = (data: ToastT) => {
-    this.publish(data);
+    this.keys.set(data, this.nextKey++);
     this.toasts = [...this.toasts, data];
+    this.publish(data);
     this.trimHistory();
   };
 
@@ -111,27 +122,12 @@ class Observer {
       this.toasts = this.toasts.filter((toast) => toast.id !== id);
     }
 
-    const alreadyExists = wasDismissed
-      ? undefined
-      : this.toasts.find((toast) => {
-          return toast.id === id;
-        });
-
-    if (alreadyExists) {
-      this.toasts = this.toasts.map((toast) => {
-        if (toast.id === id) {
-          this.publish({ ...toast, ...data, id, title: message });
-          return {
-            ...toast,
-            ...data,
-            id,
-            dismissible,
-            title: message,
-          };
-        }
-
-        return toast;
-      });
+    const previous = this.toasts.find((toast) => toast.id === id);
+    if (previous) {
+      const updated = { ...previous, ...data, id, title: message };
+      this.keys.set(updated, this.keyFor(previous));
+      this.toasts = this.toasts.map((toast) => (toast === previous ? updated : toast));
+      this.publish(updated);
     } else {
       this.addToast({ title: message, ...rest, dismissible, id });
     }
@@ -139,23 +135,21 @@ class Observer {
     return id;
   };
 
+  // Once an exit starts the id is free, even while the old DOM node animates out.
+  close = (toast: ToastT) => {
+    if (!this.toasts.includes(toast) || this.dismissedToasts.has(toast.id)) return;
+    this.dismissedToasts.add(toast.id);
+    this.subscribers.forEach((subscriber) => subscriber({ id: toast.id, dismiss: true }));
+  };
+
   dismiss = (id?: number | string) => {
     if (id === undefined || id === null) {
-      this.getActiveToasts().forEach((toast) => {
-        this.dismissedToasts.add(toast.id);
-        this.subscribers.forEach((subscriber) => subscriber({ id: toast.id, dismiss: true }));
-      });
-
+      this.getActiveToasts().forEach(this.close);
       return id;
     }
 
+    if (this.dismissedToasts.has(id)) return id;
     this.dismissedToasts.add(id);
-
-    const alreadyPending = this.pendingDismissals.get(id);
-    if (alreadyPending !== undefined) {
-      cancelAnimationFrame(alreadyPending);
-    }
-
     this.pendingDismissals.set(
       id,
       requestAnimationFrame(() => {
@@ -193,12 +187,7 @@ class Observer {
     return this.create({ ...data, type: 'loading', message });
   };
 
-  promise = <ToastData>(promise: PromiseT<ToastData>, data?: PromiseData<ToastData>) => {
-    if (!data) {
-      // Nothing to show
-      return;
-    }
-
+  promise = <ToastData>(promise: PromiseT<ToastData>, data: PromiseData<ToastData>) => {
     let id: string | number | undefined = undefined;
     if (data.loading !== undefined) {
       id = this.create({
@@ -223,10 +212,11 @@ class Observer {
           shouldDismiss = false;
           this.create({ id, type: 'default', message: response });
         } else if (isHttpResponse(response) && !response.ok) {
-          shouldDismiss = false;
-
           const promiseData =
             typeof data.error === 'function' ? await data.error(`HTTP error! status: ${response.status}`) : data.error;
+
+          if (promiseData === undefined) return;
+          shouldDismiss = false;
 
           const description =
             typeof data.description === 'function'
@@ -241,9 +231,10 @@ class Observer {
 
           this.create({ id, type: 'error', description, ...toastSettings });
         } else if (response instanceof Error) {
-          shouldDismiss = false;
-
           const promiseData = typeof data.error === 'function' ? await data.error(response) : data.error;
+
+          if (promiseData === undefined) return;
+          shouldDismiss = false;
 
           const description =
             typeof data.description === 'function' ? await data.description(response) : data.description;
@@ -256,8 +247,10 @@ class Observer {
 
           this.create({ id, type: 'error', description, ...toastSettings });
         } else if (data.success !== undefined) {
-          shouldDismiss = false;
           const promiseData = typeof data.success === 'function' ? await data.success(response) : data.success;
+
+          if (promiseData === undefined) return;
+          shouldDismiss = false;
 
           const description =
             typeof data.description === 'function' ? await data.description(response) : data.description;
@@ -274,8 +267,10 @@ class Observer {
       .catch(async (error) => {
         result = ['reject', error];
         if (data.error !== undefined) {
-          shouldDismiss = false;
           const promiseData = typeof data.error === 'function' ? await data.error(error) : data.error;
+
+          if (promiseData === undefined) return;
+          shouldDismiss = false;
 
           const description = typeof data.description === 'function' ? await data.description(error) : data.description;
 
@@ -341,6 +336,15 @@ const isHttpResponse = (data: any): data is Response => {
   );
 };
 
+type PromiseHandle<T> = { unwrap: () => Promise<T> };
+type PromiseResult<T> = PromiseHandle<T> | ((string | number) & PromiseHandle<T>);
+
+function promise<T>(input: PromiseT<T>, data: PromiseData<T>): PromiseResult<T>;
+function promise<T>(input: PromiseT<T>, data?: PromiseData<T>): PromiseResult<T> | undefined;
+function promise<T>(input: PromiseT<T>, data?: PromiseData<T>) {
+  if (data) return ToastState.promise(input, data);
+}
+
 const basicToast = toastFunction;
 
 const getHistory = () => ToastState.toasts;
@@ -356,7 +360,7 @@ export const toast = Object.assign(
     error: ToastState.error,
     custom: ToastState.custom,
     message: ToastState.message,
-    promise: ToastState.promise,
+    promise,
     dismiss: ToastState.dismiss,
     loading: ToastState.loading,
   },

@@ -1,0 +1,12 @@
+diff --git a/dist/index.js b/dist/index.js
+index b77587c074ea9d6072cd1de209a786dfbeebf105..964060724a30fc42202a0b551290fa57c566e64e 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1213,6 +1213,7 @@ const helpers = {
+ function __insertCSS(code) {
+   if (!code || typeof document == 'undefined') return
+   let head = document.head || document.getElementsByTagName('head')[0]
++  if (Array.from(head.querySelectorAll('style')).some(style => style.textContent === code)) return
+   let style = document.createElement('style')
+   style.type = 'text/css'
+   head.appendChild(style)

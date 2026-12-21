@@ -28,7 +28,8 @@
     "dev:website": "turbo run dev --filter=website...",
     "dev:test": "turbo run dev --filter=test...",
     "format": "prettier --write .",
-    "test": "playwright test"
+    "test:types": "tsc --strict --exactOptionalPropertyTypes --skipLibCheck --noEmit test/optional.ts",
+    "test": "pnpm type-check && pnpm test:types && playwright test"
   },
   "keywords": [
     "react",
@@ -50,7 +51,8 @@
   "devDependencies": {
     "@playwright/test": "^1.49.1",
     "@types/node": "^18.11.13",
-    "@types/react": "^18.0.26",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "18.3.1",
     "bunchee": "6.3.3",
     "prettier": "^2.8.4",
     "react": "^18.2.0",
@@ -68,5 +70,10 @@
       "optional": true
     }
   },
-  "packageManager": "pnpm@9.15.9"
+  "packageManager": "pnpm@9.15.9",
+  "pnpm": {
+    "patchedDependencies": {
+      "bunchee@6.3.3": "patches/bunchee@6.3.3.patch"
+    }
+  }
 }

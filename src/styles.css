@@ -66,6 +66,8 @@ html[dir='rtl'],
 }
 
 [data-sonner-toaster][data-x-position='center'] {
+  display: flex;
+  justify-content: center;
   left: 50%;
   transform: translateX(-50%);
 }
@@ -144,11 +146,14 @@ html[dir='rtl'],
   color: inherit;
 }
 
+[data-sonner-toast] [data-icon] {
+  position: relative;
+}
+
 [data-sonner-toast][data-styled='true'] [data-icon] {
   display: flex;
   height: 16px;
   width: 16px;
-  position: relative;
   justify-content: flex-start;
   align-items: center;
   flex-shrink: 0;
@@ -156,11 +161,13 @@ html[dir='rtl'],
   margin-right: var(--toast-icon-margin-end);
 }
 
-[data-sonner-toast][data-promise='true'] [data-icon] > svg {
-  opacity: 0;
-  transform: scale(0.8);
-  transform-origin: center;
-  animation: sonner-fade-in 300ms ease forwards;
+@media (prefers-reduced-motion: no-preference) {
+  [data-sonner-toast][data-was-loading='true'] [data-icon] > svg {
+    opacity: 0;
+    transform: scale(0.8);
+    transform-origin: center;
+    animation: sonner-fade-in 300ms ease forwards;
+  }
 }
 
 [data-sonner-toast][data-styled='true'] [data-icon] > * {
@@ -316,6 +323,11 @@ html[dir='rtl'],
   opacity: 0;
 }
 
+[data-sonner-toast][data-expanded='false'][data-front='false'][data-styled='false'] > [data-content] {
+  max-height: 100%;
+  overflow: clip;
+}
+
 [data-sonner-toast][data-visible='false'] {
   opacity: 0;
   pointer-events: none;
@@ -428,25 +440,16 @@ html[dir='rtl'],
 }
 
 @media (max-width: 600px) {
-  [data-sonner-toaster] {
-    position: fixed;
+  [data-sonner-toaster][data-x-position] {
     right: var(--mobile-offset-right);
     left: var(--mobile-offset-left);
-    width: 100%;
-  }
-
-  [data-sonner-toaster][dir='rtl'] {
-    left: calc(var(--mobile-offset-left) * -1);
+    width: auto;
   }
 
   [data-sonner-toaster] [data-sonner-toast] {
     left: 0;
     right: 0;
-    width: calc(100% - var(--mobile-offset-left) * 2);
-  }
-
-  [data-sonner-toaster][data-x-position='left'] {
-    left: var(--mobile-offset-left);
+    width: 100%;
   }
 
   [data-sonner-toaster][data-y-position='bottom'] {
@@ -458,8 +461,6 @@ html[dir='rtl'],
   }
 
   [data-sonner-toaster][data-x-position='center'] {
-    left: var(--mobile-offset-left);
-    right: var(--mobile-offset-right);
     transform: none;
   }
 }
@@ -612,6 +613,12 @@ html[dir='rtl'],
   position: absolute;
   top: -3.9%;
   width: 24%;
+}
+
+@media (forced-colors: active) {
+  .sonner-loading-bar {
+    background: CanvasText;
+  }
 }
 
 .sonner-loading-bar:nth-child(1) {

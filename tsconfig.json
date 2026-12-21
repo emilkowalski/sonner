@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "jsx": "react",
+    "strict": true,
     "target": "ES2018",
     "moduleResolution": "node",
     "esModuleInterop": true,
