@@ -7,9 +7,18 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('Basic functionality', () => {
   test('toast is rendered and disappears after the default timeout', async ({ page }) => {
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 1000);
     await page.getByTestId('default-button').click();
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+    const item = page.locator('[data-sonner-toast]');
+    await expect(item).toHaveCount(1);
+    await page.clock.runFor(3999);
+    await expect(item).toHaveAttribute('data-removed', 'false');
+    await page.clock.runFor(1);
+    await expect(item).toHaveAttribute('data-removed', 'true');
+    await page.clock.runFor(200);
+    await expect(item).toHaveCount(0);
   });
 
   test('various toast types are rendered correctly', async ({ page }) => {
