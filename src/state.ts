@@ -213,7 +213,7 @@ class Observer {
       });
     }
 
-    const p = Promise.resolve(promise instanceof Function ? promise() : promise);
+    const p = Promise.resolve().then(() => (promise instanceof Function ? promise() : promise));
 
     let shouldDismiss = id !== undefined;
     let result: ['resolve', ToastData] | ['reject', unknown];
