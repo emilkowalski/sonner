@@ -71,7 +71,7 @@ const Toast = (props: ToastProps) => {
     visibleToasts,
     heights,
     index,
-    toastCount,
+    toasts,
     expanded,
     removeToast,
     defaultRichColors,
@@ -92,15 +92,15 @@ const Toast = (props: ToastProps) => {
   const [swipeDirection, setSwipeDirection] = React.useState<'x' | 'y' | null>(null);
   const [swipeOutDirection, setSwipeOutDirection] = React.useState<'left' | 'right' | 'up' | 'down' | null>(null);
   const [mounted, setMounted] = React.useState(false);
-  const dismissedLocally = React.useRef(false);
+  const [removed, setRemoved] = React.useState(false);
   const [swiping, setSwiping] = React.useState(false);
   const [swipeOut, setSwipeOut] = React.useState(false);
   const [isSwiped, setIsSwiped] = React.useState(false);
-  const [focused, setFocused] = React.useState(false);
-  const isPointerDownRef = React.useRef(false);
-  const [offsetBeforeRemove, setOffsetBeforeRemove] = React.useState<number>();
+  const [offsetBeforeRemove, setOffsetBeforeRemove] = React.useState(0);
   const [initialHeight, setInitialHeight] = React.useState(0);
   const remainingTime = React.useRef(toast.duration || durationFromToaster || TOAST_LIFETIME);
+  const [focused, setFocused] = React.useState(false);
+  const isPointerDownRef = React.useRef(false);
   const dragStartTime = React.useRef<Date | null>(null);
   const toastRef = React.useRef<HTMLLIElement>(null);
   const isFront = index === 0;
@@ -125,6 +125,7 @@ const Toast = (props: ToastProps) => {
     [toast.duration, durationFromToaster],
   );
   const closeTimerStartTimeRef = React.useRef(0);
+  const offset = React.useRef(0);
   const lastCloseTimerStartTimeRef = React.useRef(0);
   const pointerStartRef = React.useRef<{ x: number; y: number } | null>(null);
   const [y, x] = position.split('-');
@@ -147,7 +148,7 @@ const Toast = (props: ToastProps) => {
   const invert = toast.invert || ToasterInvert;
   const disabled = toastType === 'loading';
 
-  const offset = offsetBeforeRemove ?? heightIndex * gap + toastsHeightBefore;
+  offset.current = React.useMemo(() => heightIndex * gap + toastsHeightBefore, [heightIndex, toastsHeightBefore]);
 
   React.useEffect(() => {
     remainingTime.current = duration;
@@ -191,9 +192,15 @@ const Toast = (props: ToastProps) => {
   }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
 
   const deleteToast = React.useCallback(() => {
-    dismissedLocally.current = true;
-    ToastState.dismissNow(toast.id);
-  }, [toast.id]);
+    // Save the offset for the exit swipe animation
+    setRemoved(true);
+    setOffsetBeforeRemove(offset.current);
+    setHeights((h) => h.filter((height) => height.toastId !== toast.id));
+
+    setTimeout(() => {
+      removeToast(toast);
+    }, TIME_BEFORE_UNMOUNT);
+  }, [toast, removeToast, setHeights, offset]);
 
   const previousToastRef = React.useRef(toast);
 
@@ -207,10 +214,7 @@ const Toast = (props: ToastProps) => {
   }, [focused, toast]);
 
   React.useEffect(() => {
-    if (toast.delete || toast.duration === Infinity || toastType === 'loading') {
-      previousToastRef.current = toast;
-      return;
-    }
+    if ((toast.promise && toastType === 'loading') || toast.duration === Infinity || toast.type === 'loading') return;
     let timeoutId: NodeJS.Timeout;
 
     if (previousToastRef.current !== toast) {
@@ -245,8 +249,8 @@ const Toast = (props: ToastProps) => {
 
       // Let the toast know it has started
       timeoutId = setTimeout(() => {
-        deleteToast();
         toast.onAutoClose?.(toast);
+        deleteToast();
       }, remainingTime.current);
     };
 
@@ -260,16 +264,11 @@ const Toast = (props: ToastProps) => {
   }, [expanded, interacting, toast, toastType, isDocumentHidden, focused, duration, deleteToast]);
 
   React.useEffect(() => {
-    if (!toast.delete) return;
-
-    // Keep the exiting toast in place while the rest of the stack closes the gap.
-    setOffsetBeforeRemove(offset);
-    setHeights((h) => h.filter((height) => height.toastId !== toast.id));
-    if (!dismissedLocally.current) toast.onDismiss?.(toast);
-
-    const timeout = setTimeout(() => removeToast(toast), TIME_BEFORE_UNMOUNT);
-    return () => clearTimeout(timeout);
-  }, [toast, offset, removeToast, setHeights]);
+    if (toast.delete) {
+      deleteToast();
+      toast.onDismiss?.(toast);
+    }
+  }, [deleteToast, toast.delete]);
 
   function getLoadingIcon() {
     if (icons?.loading) {
@@ -306,7 +305,7 @@ const Toast = (props: ToastProps) => {
       data-mounted={mounted}
       data-promise={Boolean(toast.promise)}
       data-swiped={isSwiped}
-      data-removed={Boolean(toast.delete)}
+      data-removed={removed}
       data-visible={isVisible}
       data-y-position={y}
       data-x-position={x}
@@ -325,8 +324,8 @@ const Toast = (props: ToastProps) => {
         {
           '--index': index,
           '--toasts-before': index,
-          '--z-index': toastCount - index,
-          '--offset': `${offset}px`,
+          '--z-index': toasts.length - index,
+          '--offset': `${removed ? offsetBeforeRemove : offset.current}px`,
           '--initial-height': expandByDefault ? 'auto' : `${initialHeight}px`,
           ...style,
           ...toast.style,
@@ -354,6 +353,7 @@ const Toast = (props: ToastProps) => {
         if (event.button === 2) return; // Return early on right click
         if (disabled || !dismissible) return;
         dragStartTime.current = new Date();
+        setOffsetBeforeRemove(offset.current);
         // Ensure we maintain correct pointer capture even when going outside of the toast (e.g. when swiping)
         (event.target as HTMLElement).setPointerCapture(event.pointerId);
         if ((event.target as HTMLElement).tagName === 'BUTTON') return;
@@ -394,6 +394,10 @@ const Toast = (props: ToastProps) => {
             : swipeDirections.includes(swipeAmountY > 0 ? 'bottom' : 'top');
 
         if (isAllowedDirection && (Math.abs(swipeAmount) >= SWIPE_THRESHOLD || velocity > 0.11)) {
+          setOffsetBeforeRemove(offset.current);
+
+          toast.onDismiss?.(toast);
+
           if (swipeDirection === 'x') {
             setSwipeOutDirection(swipeAmountX > 0 ? 'right' : 'left');
           } else {
@@ -402,7 +406,6 @@ const Toast = (props: ToastProps) => {
 
           deleteToast();
           setSwipeOut(true);
-          toast.onDismiss?.(toast);
 
           return;
         } else {
@@ -605,52 +608,45 @@ function assignOffset(defaultOffset: ToasterProps['offset'], mobileOffset: Toast
   return styles;
 }
 
-type ToastEntry = { key: number; toast: ToastT };
-
-function updateToastList(entries: ToastEntry[], event: ToastT | ToastToDismiss, key: number, keepExiting: boolean) {
-  const current = entries.find((entry) => entry.toast.id === event.id);
-  if ('dismiss' in event) {
-    if (!current) return entries;
-    if (!keepExiting) return entries.filter((entry) => entry !== current);
-    return entries.map((entry) => (entry === current ? { ...entry, toast: { ...entry.toast, delete: true } } : entry));
-  }
-
-  // An update keeps its position and component. Reusing an exiting id starts
-  // a new lifetime, with fresh props, animation state and timers.
-  if (current && !current.toast.delete) {
-    return entries.map((entry) => (entry === current ? { ...entry, toast: event } : entry));
-  }
-
-  const remaining = current ? entries.filter((entry) => entry !== current) : entries;
-  return [{ key, toast: event }, ...remaining];
-}
-
-function useToastList({ keepExiting }: { keepExiting: boolean }) {
-  const [entries, setEntries] = React.useState<ToastEntry[]>([]);
-  const nextKey = React.useRef(0);
+function useSonner() {
+  const [activeToasts, setActiveToasts] = React.useState<ToastT[]>([]);
 
   React.useEffect(() => {
-    return ToastState.subscribe((event) => {
-      // Defer flushSync out of React effects, but preserve publication order. Independent
-      // timers can run out of order when the browser clamps a nested timer.
-      queueMicrotask(() => {
-        const key = nextKey.current++;
-        ReactDOM.flushSync(() => setEntries((entries) => updateToastList(entries, event, key, keepExiting)));
+    return ToastState.subscribe((toast) => {
+      if ((toast as ToastToDismiss).dismiss) {
+        setTimeout(() => {
+          ReactDOM.flushSync(() => {
+            setActiveToasts((toasts) => toasts.filter((t) => t.id !== toast.id));
+          });
+        });
+        return;
+      }
+
+      // Prevent batching, temp solution.
+      setTimeout(() => {
+        ReactDOM.flushSync(() => {
+          setActiveToasts((toasts) => {
+            const indexOfExistingToast = toasts.findIndex((t) => t.id === toast.id);
+
+            // Update the toast if it already exists
+            if (indexOfExistingToast !== -1) {
+              return [
+                ...toasts.slice(0, indexOfExistingToast),
+                { ...toasts[indexOfExistingToast], ...toast },
+                ...toasts.slice(indexOfExistingToast + 1),
+              ];
+            }
+
+            return [toast, ...toasts];
+          });
+        });
       });
     });
-  }, [keepExiting]);
-
-  const removeToast = React.useCallback((toast: ToastT) => {
-    setEntries((entries) => entries.filter((entry) => entry.toast !== toast));
   }, []);
 
-  return { entries, removeToast };
-}
-
-function useSonner() {
-  const { entries } = useToastList({ keepExiting: false });
-  const toasts = React.useMemo(() => entries.map((entry) => entry.toast), [entries]);
-  return { toasts };
+  return {
+    toasts: activeToasts,
+  };
 }
 
 const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(props, ref) {
@@ -676,13 +672,17 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
     customAriaLabel,
     containerAriaLabel = 'Notifications',
   } = props;
-  const { entries, removeToast } = useToastList({ keepExiting: true });
+  const [toasts, setToasts] = React.useState<ToastT[]>([]);
   const filteredToasts = React.useMemo(() => {
-    return entries.filter(({ toast }) => (id ? toast.toasterId === id : !toast.toasterId));
-  }, [entries, id]);
+    if (id) {
+      return toasts.filter((toast) => toast.toasterId === id);
+    }
+    return toasts.filter((toast) => !toast.toasterId);
+  }, [toasts, id]);
   const possiblePositions = React.useMemo(() => {
-    const positions = filteredToasts.map(({ toast }) => toast.position || position);
-    return Array.from(new Set([position, ...positions]));
+    return Array.from(
+      new Set([position].concat(filteredToasts.filter((toast) => toast.position).map((toast) => toast.position))),
+    );
   }, [filteredToasts, position]);
   const [heights, setHeights] = React.useState<HeightT[]>([]);
   const [expanded, setExpanded] = React.useState(false);
@@ -701,6 +701,48 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
   const hotkeyLabel = hotkey.join('+').replace(/Key/g, '').replace(/Digit/g, '');
   const lastFocusedElementRef = React.useRef<HTMLElement>(null);
   const isFocusWithinRef = React.useRef(false);
+
+  const removeToast = React.useCallback((toastToRemove: ToastT) => {
+    setToasts((toasts) => {
+      if (!toasts.find((toast) => toast.id === toastToRemove.id)?.delete) {
+        ToastState.dismiss(toastToRemove.id);
+      }
+
+      return toasts.filter(({ id }) => id !== toastToRemove.id);
+    });
+  }, []);
+
+  React.useEffect(() => {
+    return ToastState.subscribe((toast) => {
+      if ((toast as ToastToDismiss).dismiss) {
+        // Prevent batching of other state updates
+        requestAnimationFrame(() => {
+          setToasts((toasts) => toasts.map((t) => (t.id === toast.id ? { ...t, delete: true } : t)));
+        });
+        return;
+      }
+
+      // Prevent batching, temp solution.
+      setTimeout(() => {
+        ReactDOM.flushSync(() => {
+          setToasts((toasts) => {
+            const indexOfExistingToast = toasts.findIndex((t) => t.id === toast.id);
+
+            // Update the toast if it already exists
+            if (indexOfExistingToast !== -1) {
+              return [
+                ...toasts.slice(0, indexOfExistingToast),
+                { ...toasts[indexOfExistingToast], ...toast },
+                ...toasts.slice(indexOfExistingToast + 1),
+              ];
+            }
+
+            return [toast, ...toasts];
+          });
+        });
+      });
+    });
+  }, []);
 
   React.useEffect(() => {
     if (theme !== 'system') {
@@ -749,10 +791,10 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
 
   React.useEffect(() => {
     // Ensure expanded is always false when no toasts are present / only one left
-    if (entries.length <= 1) {
+    if (toasts.length <= 1) {
       setExpanded(false);
     }
-  }, [entries]);
+  }, [toasts]);
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -863,10 +905,10 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
             onPointerUp={() => setInteracting(false)}
           >
             {filteredToasts
-              .filter(({ toast }) => (!toast.position && index === 0) || toast.position === position)
-              .map(({ toast, key }, index) => (
+              .filter((toast) => (!toast.position && index === 0) || toast.position === position)
+              .map((toast, index) => (
                 <Toast
-                  key={key}
+                  key={toast.id}
                   icons={icons}
                   index={index}
                   toast={toast}
@@ -886,7 +928,7 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
                   actionButtonStyle={toastOptions?.actionButtonStyle}
                   closeButtonAriaLabel={toastOptions?.closeButtonAriaLabel}
                   removeToast={removeToast}
-                  toastCount={filteredToasts.filter((entry) => entry.toast.position === toast.position).length}
+                  toasts={filteredToasts.filter((t) => t.position == toast.position)}
                   heights={heights.filter((h) => h.position == toast.position)}
                   setHeights={setHeights}
                   expandByDefault={expand}
