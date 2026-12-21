@@ -6,6 +6,17 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('Basic functionality', () => {
+  for (const [trigger, selector] of [
+    ['action', '[data-action]'],
+    ['custom-cancel-button-toast', '[data-cancel]'],
+    ['close-button', '[data-close-button]'],
+  ]) {
+    test(`${trigger} does not act as a submit button`, async ({ page }) => {
+      await page.getByTestId(trigger).click();
+      await expect(page.locator(selector)).toHaveJSProperty('type', 'button');
+    });
+  }
+
   test('toast is rendered and disappears after the default timeout', async ({ page }) => {
     await page.getByTestId('default-button').click();
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);

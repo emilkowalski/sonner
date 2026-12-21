@@ -422,6 +422,7 @@ const Toast = (props: ToastProps) => {
     >
       {closeButton && !toast.jsx && toastType !== 'loading' ? (
         <button
+          type="button"
           aria-label={closeButtonAriaLabel}
           data-disabled={disabled}
           data-close-button
@@ -471,6 +472,7 @@ const Toast = (props: ToastProps) => {
         toast.cancel
       ) : toast.cancel && isAction(toast.cancel) ? (
         <button
+          type="button"
           data-button
           data-cancel
           style={toast.cancelButtonStyle || cancelButtonStyle}
@@ -490,6 +492,7 @@ const Toast = (props: ToastProps) => {
         toast.action
       ) : toast.action && isAction(toast.action) ? (
         <button
+          type="button"
           data-button
           data-action
           style={toast.actionButtonStyle || actionButtonStyle}
