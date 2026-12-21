@@ -99,6 +99,8 @@ const Toast = (props: ToastProps) => {
   const [offsetBeforeRemove, setOffsetBeforeRemove] = React.useState<number>();
   const [initialHeight, setInitialHeight] = React.useState(0);
   const remainingTime = React.useRef(toast.duration || durationFromToaster || TOAST_LIFETIME);
+  const [focused, setFocused] = React.useState(false);
+  const isPointerDownRef = React.useRef(false);
   const dragStartTime = React.useRef<Date | null>(null);
   const toastRef = React.useRef<HTMLLIElement>(null);
   const isFront = index === 0;
@@ -193,9 +195,30 @@ const Toast = (props: ToastProps) => {
     ToastState.dismissNow(toast.id);
   }, [toast.id]);
 
+  const previousToastRef = React.useRef(toast);
+
+  React.useEffect(() => {
+    // If an update removes the element that had focus, focus falls back to
+    // <body> and some browsers fire no blur event for it, which would leave
+    // `focused` stuck on and pause the timer forever.
+    if (focused && document.activeElement === document.body) {
+      setFocused(false);
+    }
+  }, [focused, toast]);
+
   React.useEffect(() => {
     if (toast.delete || toast.duration === Infinity || toastType === 'loading') return;
     let timeoutId: NodeJS.Timeout;
+
+    if (previousToastRef.current !== toast) {
+      // The toast was updated in place (same id, new content). Give the new
+      // content a full duration instead of whatever was left of the old one,
+      // including time already deducted while the timer was paused.
+      remainingTime.current = duration;
+      closeTimerStartTimeRef.current = new Date().getTime();
+      lastCloseTimerStartTimeRef.current = closeTimerStartTimeRef.current;
+    }
+    previousToastRef.current = toast;
 
     // Pause the timer on each hover
     const pauseTimer = () => {
@@ -224,14 +247,14 @@ const Toast = (props: ToastProps) => {
       }, remainingTime.current);
     };
 
-    if (expanded || interacting || isDocumentHidden) {
+    if (expanded || interacting || isDocumentHidden || focused) {
       pauseTimer();
     } else {
       startTimer();
     }
 
     return () => clearTimeout(timeoutId);
-  }, [expanded, interacting, toast, toastType, isDocumentHidden, deleteToast]);
+  }, [expanded, interacting, toast, toastType, isDocumentHidden, focused, duration, deleteToast]);
 
   React.useEffect(() => {
     if (!toast.delete) return;
@@ -293,6 +316,7 @@ const Toast = (props: ToastProps) => {
       data-swipe-out={swipeOut}
       data-swipe-direction={swipeOutDirection}
       data-expanded={Boolean(expanded || (expandByDefault && mounted))}
+      data-paused={Boolean(expanded || interacting || isDocumentHidden || focused)}
       data-testid={toast.testId}
       style={
         {
@@ -305,12 +329,25 @@ const Toast = (props: ToastProps) => {
           ...toast.style,
         } as React.CSSProperties
       }
+      onFocus={() => {
+        // A pointer press focuses the toast too (it is tabbable), but pausing
+        // for that would pin the toast after the pointer leaves until the
+        // user clicks somewhere else. Only pause for focus that arrives
+        // without a pointer press, e.g. keyboard navigation.
+        setFocused(!isPointerDownRef.current);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setFocused(false);
+        }
+      }}
       onDragEnd={() => {
         setSwiping(false);
         setSwipeDirection(null);
         pointerStartRef.current = null;
       }}
       onPointerDown={(event) => {
+        isPointerDownRef.current = true;
         if (event.button === 2) return; // Return early on right click
         if (disabled || !dismissible) return;
         dragStartTime.current = new Date();
@@ -320,7 +357,18 @@ const Toast = (props: ToastProps) => {
         setSwiping(true);
         pointerStartRef.current = { x: event.clientX, y: event.clientY };
       }}
+      onPointerCancel={() => {
+        // Deferred: the compatibility mouse/focus events for a touch press
+        // can arrive after `pointerup`, and they should not count as
+        // keyboard focus either.
+        setTimeout(() => {
+          isPointerDownRef.current = false;
+        }, 0);
+      }}
       onPointerUp={() => {
+        setTimeout(() => {
+          isPointerDownRef.current = false;
+        }, 0);
         if (swipeOut || !dismissible) return;
 
         pointerStartRef.current = null;
