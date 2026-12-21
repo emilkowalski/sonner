@@ -139,29 +139,32 @@ class Observer {
     return id;
   };
 
-  dismiss = (id?: number | string) => {
-    if (id === undefined || id === null) {
-      this.getActiveToasts().forEach((toast) => {
-        this.dismissedToasts.add(toast.id);
-        this.subscribers.forEach((subscriber) => subscriber({ id: toast.id, dismiss: true }));
-      });
-
-      return id;
+  // Once an exit starts, reusing the id creates a new toast. Only an explicit
+  // dismiss that's still waiting for its animation frame can be cancelled.
+  dismissNow = (id: number | string) => {
+    const pending = this.pendingDismissals.get(id);
+    if (pending !== undefined) {
+      cancelAnimationFrame(pending);
+      this.pendingDismissals.delete(id);
+    } else if (this.dismissedToasts.has(id)) {
+      return;
     }
 
     this.dismissedToasts.add(id);
+    this.subscribers.forEach((subscriber) => subscriber({ id, dismiss: true }));
+  };
 
-    const alreadyPending = this.pendingDismissals.get(id);
-    if (alreadyPending !== undefined) {
-      cancelAnimationFrame(alreadyPending);
+  dismiss = (id?: number | string) => {
+    if (id === undefined || id === null) {
+      this.getActiveToasts().forEach((toast) => this.dismissNow(toast.id));
+      return id;
     }
 
+    if (this.dismissedToasts.has(id)) return id;
+    this.dismissedToasts.add(id);
     this.pendingDismissals.set(
       id,
-      requestAnimationFrame(() => {
-        this.pendingDismissals.delete(id);
-        this.subscribers.forEach((subscriber) => subscriber({ id, dismiss: true }));
-      }),
+      requestAnimationFrame(() => this.dismissNow(id)),
     );
 
     return id;
