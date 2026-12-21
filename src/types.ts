@@ -153,7 +153,7 @@ export type SwipeDirection = 'top' | 'right' | 'bottom' | 'left';
 
 export interface ToastProps {
   toast: ToastT;
-  toastCount: number;
+  toasts: ToastT[];
   index: number;
   swipeDirections?: SwipeDirection[];
   expanded: boolean;
