@@ -138,6 +138,26 @@ test.describe('Basic functionality', () => {
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
   });
 
+  test('a right click that ends outside the toaster does not pause its timer', async ({ page }) => {
+    await page.getByTestId('default-button').click();
+
+    const toast = page.locator('[data-sonner-toast]');
+    await expect(toast).toBeVisible();
+
+    const box = await toast.boundingBox();
+    if (!box) throw new Error('Toast not rendered');
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // A secondary button never captures the pointer, so releasing outside the
+    // toaster leaves the list without a pointerup. Before the fix `interacting`
+    // stayed true, which paused every toast timer for the rest of the session.
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(0, 0, { steps: 5 });
+    await page.mouse.up({ button: 'right' });
+
+    await expect(toast).toHaveCount(0, { timeout: 7000 });
+  });
+
   test('toast is not removed if duration is set to infinity', async ({ page }) => {
     await page.getByTestId('infinity-toast').click();
 
