@@ -84,6 +84,25 @@ test.describe('Basic functionality', () => {
     await expect(page.getByText('jsx')).toHaveCount(1);
   });
 
+  test('remeasures a custom toast after the viewport width changes', async ({ page }) => {
+    await page.setViewportSize({ width: 580, height: 800 });
+    await page.getByTestId('resize-custom-toast').click();
+
+    const toast = page.locator('[data-sonner-toast]');
+    await expect(toast).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 800 });
+
+    await toast.hover({ force: true });
+    await expect(toast).toHaveAttribute('data-expanded', 'true');
+
+    await expect
+      .poll(async () => {
+        const box = await page.getByTestId('resize-toast-action').boundingBox();
+        return box && box.y + box.height;
+      })
+      .toBeLessThan(800);
+  });
+
   test('toast is removed after swiping down', async ({ page }) => {
     await page.getByTestId('default-button').click();
     await page.hover('[data-sonner-toast]');

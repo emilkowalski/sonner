@@ -6,6 +6,11 @@ import { action } from '@/app/action';
 
 const promise = () => new Promise((resolve) => setTimeout(resolve, 2000));
 
+const resizeToastMessage =
+  'A sample notification can contain a long message with enough words for several lines of ordinary wrapping. '
+    .repeat(4)
+    .trim();
+
 // Rendered above the <Toaster />, so its effect runs before the Toaster subscribes.
 function ToastOnMount() {
   React.useEffect(() => {
@@ -118,6 +123,34 @@ export default function Home({ searchParams }: any) {
         }
       >
         Render Custom Toast
+      </button>
+      <button
+        data-testid="resize-custom-toast"
+        className="button"
+        onClick={() =>
+          toast.custom(
+            () => (
+              <article
+                style={{
+                  background: 'white',
+                  color: 'black',
+                  border: '1px solid #999',
+                  borderRadius: 8,
+                  padding: 12,
+                  font: '16px/24px system-ui, sans-serif',
+                }}
+              >
+                <p style={{ margin: '0 0 8px' }}>{resizeToastMessage}</p>
+                <button data-testid="resize-toast-action" style={{ display: 'block' }}>
+                  Acknowledge
+                </button>
+              </article>
+            ),
+            { duration: Infinity },
+          )
+        }
+      >
+        Render Resize Custom Toast
       </button>
       <button
         data-testid="custom-cancel-button-toast"
