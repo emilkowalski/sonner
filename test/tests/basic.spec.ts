@@ -458,6 +458,43 @@ test.describe('Basic functionality', () => {
     expect(button.x + button.width).toBeGreaterThan(toast.x + toast.width - 30);
   });
 
+  test('slow drag over toast text selects the text instead of dismissing the toast', async ({ page }) => {
+    await page.getByTestId('default-button').click();
+    const toast = page.locator('[data-sonner-toast]');
+    await toast.waitFor({ state: 'visible' });
+
+    // Position of an actual text glyph inside the toast title
+    const glyph = await page.evaluate(() => {
+      const titleEl = document.querySelector('[data-sonner-toast] [data-title]')!;
+      const textNode = titleEl.firstChild!;
+      const range = document.createRange();
+      range.setStart(textNode, 1);
+      range.setEnd(textNode, 2);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+
+    await page.mouse.move(glyph.x, glyph.y);
+    await page.mouse.down();
+    // Slow drag, like a user carefully selecting text
+    for (let i = 1; i <= 25; i++) {
+      await page.mouse.move(glyph.x + i * 4, glyph.y, { steps: 1 });
+    }
+
+    // The toast must not have moved with the pointer
+    const swipeAmount = await toast.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--swipe-amount-x'));
+    expect(swipeAmount === '' || swipeAmount === '0px').toBeTruthy();
+
+    await page.mouse.up();
+
+    const selectedLength = await page.evaluate(() => window.getSelection()?.toString().length ?? 0);
+    expect(selectedLength).toBeGreaterThan(0);
+
+    // Long enough for the exit animation to have removed the toast if it had been dismissed
+    await page.waitForTimeout(500);
+    await expect(toast).toHaveCount(1);
+  });
+
   test('toast is dismissed by a fast swipe in an allowed direction', async ({ page }) => {
     await page.goto('/?position=top-center&swipeDirections=top,right');
     await page.getByTestId('default-button').click();
