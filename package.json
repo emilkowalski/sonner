@@ -14,10 +14,28 @@
       },
       "default": "./dist/index.js"
     },
+    "./no-styles": {
+      "import": {
+        "types": "./dist/no-styles.d.mts",
+        "default": "./dist/no-styles.mjs"
+      },
+      "require": {
+        "types": "./dist/no-styles.d.ts",
+        "default": "./dist/no-styles.js"
+      },
+      "default": "./dist/no-styles.js"
+    },
     "./dist/styles.css": "./dist/styles.css"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "no-styles": [
+        "./dist/no-styles.d.ts"
+      ]
+    }
+  },
   "files": [
     "dist"
   ],
