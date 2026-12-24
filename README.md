@@ -34,6 +34,15 @@ function App() {
 }
 ```
 
+### Loading the styles yourself
+
+`sonner` adds its styles to the page when its module loads. To load them with the rest of your CSS instead, for example because of a strict Content Security Policy, import from `sonner/no-styles` and add the stylesheet yourself:
+
+```jsx
+import 'sonner/dist/styles.css';
+import { Toaster, toast } from 'sonner/no-styles';
+```
+
 ## Documentation
 
 Find the full API reference in the [documentation](https://sonner.emilkowal.ski/getting-started).
