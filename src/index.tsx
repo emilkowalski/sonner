@@ -167,10 +167,9 @@ const Toast = (props: ToastProps) => {
     }
   }, [setHeights, toast.id]);
 
-  React.useLayoutEffect(() => {
-    // Keep height up to date with the content in case it updates
-    if (!mounted) return;
+  const measureHeight = React.useCallback(() => {
     const toastNode = toastRef.current;
+    if (!toastNode) return;
     const originalHeight = toastNode.style.height;
     toastNode.style.height = 'auto';
     const newHeight = toastNode.getBoundingClientRect().height;
@@ -186,7 +185,32 @@ const Toast = (props: ToastProps) => {
         return heights.map((height) => (height.toastId === toast.id ? { ...height, height: newHeight } : height));
       }
     });
-  }, [mounted, toast.title, toast.description, setHeights, toast.id, toast.jsx, toast.action, toast.cancel]);
+  }, [setHeights, toast.id, toast.position]);
+
+  React.useLayoutEffect(() => {
+    // Keep height up to date with the content in case it updates
+    if (!mounted) return;
+    measureHeight();
+  }, [mounted, toast.title, toast.description, toast.jsx, toast.action, toast.cancel, measureHeight]);
+
+  React.useEffect(() => {
+    if (!mounted || typeof ResizeObserver === 'undefined') return;
+    const toastNode = toastRef.current;
+    if (!toastNode) return;
+
+    let lastWidth = toastNode.getBoundingClientRect().width;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const width = entry?.borderBoxSize?.[0]?.inlineSize ?? toastNode.getBoundingClientRect().width;
+      if (width !== lastWidth) {
+        lastWidth = width;
+        measureHeight();
+      }
+    });
+
+    observer.observe(toastNode);
+    return () => observer.disconnect();
+  }, [mounted, measureHeight]);
 
   const deleteToast = React.useCallback(() => {
     dismissedLocally.current = true;

@@ -92,3 +92,50 @@ test('the last update wins when a polling callback is followed by a message', as
   expect(await page.locator('output').textContent()).toBe('Sent');
   expect(await original.evaluate((element) => element.isConnected)).toBe(true);
 });
+
+test('hovering a toast after narrowing the viewport keeps its action inside the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 580, height: 800 });
+  await page.evaluate(() => {
+    const message = 'A sample notification can contain a long message with enough words for several lines of ordinary wrapping. '.repeat(4).trim();
+    const el = (type: string, key: string | null, props: Record<string, unknown>) => ({
+      $$typeof: Symbol.for('react.element'),
+      type,
+      key,
+      ref: null,
+      props,
+      _owner: null,
+    });
+    window.toast.custom(
+      () =>
+        el('div', null, {
+          style: {
+            background: 'white',
+            border: '1px solid #999',
+            padding: '12px',
+            font: '16px/24px system-ui, sans-serif',
+          },
+          children: [
+            el('p', 'p', { style: { margin: '0 0 8px' }, children: message }),
+            el('button', 'b', { type: 'button', children: 'Acknowledge' }),
+          ],
+        }) as any,
+      { duration: Infinity },
+    );
+  });
+
+  const card = page.locator('[data-sonner-toast]');
+  const button = card.getByRole('button', { name: 'Acknowledge' });
+  await expect(button).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.waitForTimeout(100);
+  await card.hover();
+  await page.waitForTimeout(300);
+
+  const cardBox = await card.boundingBox();
+  const buttonBox = await button.boundingBox();
+  if (!cardBox || !buttonBox) throw new Error('Toast or button not rendered');
+
+  expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(800);
+  expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height + 1);
+});
