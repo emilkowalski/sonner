@@ -18,10 +18,15 @@ const MAX_HISTORY_SIZE = 100;
 
 type titleT = (() => React.ReactNode) | React.ReactNode;
 
-// A toast keeps the id it was given, otherwise it gets the next one from the counter.
+// A toast keeps the id it was given, otherwise it gets the next free one from the counter.
 // `custom` needs the same id `create` would pick, as it hands it to the JSX callback.
-const getToastId = (data?: { id?: number | string }) => {
-  return typeof data?.id === 'number' || data?.id?.length > 0 ? data.id : toastsCounter++;
+const getToastId = (isTaken: (id: number) => boolean, data?: { id?: number | string }) => {
+  if (typeof data?.id === 'number' || data?.id?.length > 0) return data.id;
+
+  // Skip numbers that were passed as explicit ids, so we don't overwrite those toasts
+  while (isTaken(toastsCounter)) toastsCounter++;
+
+  return toastsCounter++;
 };
 
 class Observer {
@@ -79,6 +84,10 @@ class Observer {
     });
   };
 
+  private isIdTaken = (id: number) => {
+    return this.dismissedToasts.has(id) || this.toasts.some((toast) => toast.id === id);
+  };
+
   create = (
     data: ExternalToast & {
       message?: titleT;
@@ -88,7 +97,7 @@ class Observer {
     },
   ) => {
     const { message, ...rest } = data;
-    const id = getToastId(data);
+    const id = getToastId(this.isIdTaken, data);
 
     // A dismissal that hasn't reached the subscribers yet gets cancelled: the toast is still
     // on screen, so this is an update of it rather than a new toast. Without this, creating a
@@ -315,7 +324,7 @@ class Observer {
   };
 
   custom = (jsx: (id: number | string) => React.ReactElement, data?: ExternalToast) => {
-    const id = getToastId(data);
+    const id = getToastId(this.isIdTaken, data);
     // A custom toast has no type, so it resets the one of the toast it replaces
     this.create({ ...data, jsx: jsx(id), id, type: undefined });
     return id;
