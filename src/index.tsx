@@ -124,7 +124,7 @@ const Toast = (props: ToastProps) => {
   );
   const closeTimerStartTimeRef = React.useRef(0);
   const lastCloseTimerStartTimeRef = React.useRef(0);
-  const pointerStartRef = React.useRef<{ x: number; y: number } | null>(null);
+  const pointerStartRef = React.useRef<{ x: number; y: number; target: Element; pointerId: number } | null>(null);
   const [y, x] = position.split('-');
   const toastsHeightBefore = React.useMemo(() => {
     return heights.reduce((prev, curr, reducerIndex) => {
@@ -166,6 +166,31 @@ const Toast = (props: ToastProps) => {
       return () => setHeights((h) => h.filter((height) => height.toastId !== toast.id));
     }
   }, [setHeights, toast.id]);
+
+  const resetSwipe = React.useCallback(() => {
+    pointerStartRef.current = null;
+    toastRef.current?.style.setProperty('--swipe-amount-x', '0px');
+    toastRef.current?.style.setProperty('--swipe-amount-y', '0px');
+    setIsSwiped(false);
+    setSwiping(false);
+    setSwipeDirection(null);
+  }, []);
+
+  React.useLayoutEffect(() => {
+    // An update can remove the child that captured the pointer. Only take over
+    // capture in that case, so clicks still reach links and buttons.
+    const start = pointerStartRef.current;
+    const node = toastRef.current;
+    if (!start || start.target.isConnected || !node) return;
+    try {
+      node.setPointerCapture(start.pointerId);
+      start.target = node;
+    } catch (error) {
+      // The browser may already have cancelled the pointer.
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+      resetSwipe();
+    }
+  }, [toast, resetSwipe]);
 
   React.useLayoutEffect(() => {
     // Keep height up to date with the content in case it updates
@@ -315,13 +340,15 @@ const Toast = (props: ToastProps) => {
         if (disabled || !dismissible) return;
         dragStartTime.current = new Date();
         // Ensure we maintain correct pointer capture even when going outside of the toast (e.g. when swiping)
-        (event.target as HTMLElement).setPointerCapture(event.pointerId);
-        if ((event.target as HTMLElement).tagName === 'BUTTON') return;
+        const target = event.target as Element;
+        target.setPointerCapture(event.pointerId);
+        if (target.tagName === 'BUTTON') return;
         setSwiping(true);
-        pointerStartRef.current = { x: event.clientX, y: event.clientY };
+        pointerStartRef.current = { x: event.clientX, y: event.clientY, target, pointerId: event.pointerId };
       }}
       onPointerUp={() => {
-        if (swipeOut || !dismissible) return;
+        if (swipeOut) return;
+        if (!dismissible) return resetSwipe();
 
         pointerStartRef.current = null;
         const swipeAmountX = Number(
@@ -354,13 +381,8 @@ const Toast = (props: ToastProps) => {
           toast.onDismiss?.(toast);
 
           return;
-        } else {
-          toastRef.current?.style.setProperty('--swipe-amount-x', `0px`);
-          toastRef.current?.style.setProperty('--swipe-amount-y', `0px`);
         }
-        setIsSwiped(false);
-        setSwiping(false);
-        setSwipeDirection(null);
+        resetSwipe();
       }}
       onPointerMove={(event) => {
         if (!pointerStartRef.current || !dismissible) return;
