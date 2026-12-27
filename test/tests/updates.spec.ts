@@ -13,6 +13,33 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => window.toast !== undefined);
 });
 
+for (const direction of ['left', 'right']) {
+  test(`swiping ${direction} still works when an update removes the pressed element`, async ({ page }) => {
+    await page.evaluate(() => window.toast('Upload', { id: 'file', description: 'Saving', duration: Infinity }));
+    const card = page.locator('[data-sonner-toast]');
+    const description = card.locator('[data-description]');
+    await description.hover();
+    const box = await description.boundingBox();
+    if (!box) throw new Error('Description not rendered');
+
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2, { steps: 5 });
+    await expect(card).toHaveAttribute('data-swiped', 'true');
+    await page.evaluate(() => window.toast('Saved', { id: 'file', description: '' }));
+    await expect(description).toHaveCount(0);
+
+    // Release outside the toast. Only a swipe to the right should dismiss it.
+    await page.mouse.move(direction === 'right' ? page.viewportSize()!.width - 1 : 0, 0);
+    await page.mouse.up();
+    if (direction === 'right') {
+      await expect(card).toHaveCount(0);
+    } else {
+      await expect(card).toHaveAttribute('data-swiping', 'false');
+      await expect(card).toHaveText('Saved');
+    }
+  });
+}
+
 for (const exit of ['auto-close', 'dismiss', 'dismiss all', 'close button']) {
   test(`reusing an id during ${exit} gives the replacement its own lifetime`, async ({ page }) => {
     const card = page.locator('[data-sonner-toast]');
