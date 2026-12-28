@@ -208,6 +208,36 @@ test.describe('Basic functionality', () => {
     await expect(page.locator('[data-sonner-toaster]')).toHaveAttribute('data-sonner-theme', 'dark');
   });
 
+  test('system theme listener is removed when the theme changes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as any;
+      w.__n = 0;
+      const p = MediaQueryList.prototype;
+      const a = p.addEventListener,
+        r = p.removeEventListener;
+      p.addEventListener = function (...x: any) {
+        if (this.media.includes('color-scheme')) w.__n++;
+        return a.apply(this, x);
+      };
+      p.removeEventListener = function (...x: any) {
+        if (this.media.includes('color-scheme')) w.__n--;
+        return r.apply(this, x);
+      };
+    });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/?theme=system');
+    const t = page.locator('[data-sonner-toaster]');
+    await page.getByTestId('default-button').click();
+    await expect(t).toHaveAttribute('data-sonner-theme', 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(t).toHaveAttribute('data-sonner-theme', 'dark');
+    expect(await page.evaluate(() => (window as any).__n)).toBeGreaterThan(0);
+    await page.getByTestId('theme-button').click(); // system -> dark
+    await expect.poll(() => page.evaluate(() => (window as any).__n)).toBe(0);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(t).toHaveAttribute('data-sonner-theme', 'dark');
+  });
+
   test('return focus to the previous focused element', async ({ page }) => {
     await page.getByTestId('custom').focus();
     await page.keyboard.press('Enter');

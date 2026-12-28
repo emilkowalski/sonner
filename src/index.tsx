@@ -657,43 +657,19 @@ const Toaster = React.forwardRef<HTMLElement, ToasterProps>(function Toaster(pro
       return;
     }
 
-    if (theme === 'system') {
-      // check if current preference is dark
-      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        // it's currently dark
-        setActualTheme('dark');
-      } else {
-        // it's not dark
-        setActualTheme('light');
-      }
-    }
-
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !window.matchMedia) return;
     const darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = ({ matches }: { matches: boolean }) => setActualTheme(matches ? 'dark' : 'light');
+    handleChange(darkMediaQuery);
 
-    try {
-      // Chrome & Firefox
-      darkMediaQuery.addEventListener('change', ({ matches }) => {
-        if (matches) {
-          setActualTheme('dark');
-        } else {
-          setActualTheme('light');
-        }
-      });
-    } catch (error) {
-      // Safari < 14
-      darkMediaQuery.addListener(({ matches }) => {
-        try {
-          if (matches) {
-            setActualTheme('dark');
-          } else {
-            setActualTheme('light');
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      });
+    // Safari < 14 only has addListener/removeListener
+    if (darkMediaQuery.addEventListener) {
+      darkMediaQuery.addEventListener('change', handleChange);
+      return () => darkMediaQuery.removeEventListener('change', handleChange);
     }
+
+    darkMediaQuery.addListener(handleChange);
+    return () => darkMediaQuery.removeListener(handleChange);
   }, [theme]);
 
   React.useEffect(() => {
