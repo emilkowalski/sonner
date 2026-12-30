@@ -21,7 +21,14 @@ type titleT = (() => React.ReactNode) | React.ReactNode;
 // A toast keeps the id it was given, otherwise it gets the next one from the counter.
 // `custom` needs the same id `create` would pick, as it hands it to the JSX callback.
 const getToastId = (data?: { id?: number | string }) => {
-  return typeof data?.id === 'number' || data?.id?.length > 0 ? data.id : toastsCounter++;
+  if (data?.id !== undefined && data.id !== '') {
+    // Keep generated ids ahead of explicit numeric ids so they cannot collide.
+    if (typeof data.id === 'number' && data.id >= toastsCounter) {
+      toastsCounter = data.id + 1;
+    }
+    return data.id;
+  }
+  return toastsCounter++;
 };
 
 class Observer {
